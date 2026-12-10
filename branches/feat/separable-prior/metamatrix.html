@@ -932,6 +932,56 @@ and routing reference+delta for the single-level (CURN/IRN) <code class="docutil
 <a class="reference external" href="https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/dev_architecture/single_precision/"><code class="docutils literal notranslate"><span class="pre">dev_architecture/single_precision/</span></code></a>
 (README, research notes, and ADRs 0001–0004).</p>
 </section>
+<section id="separable-fourier-prior-for-a-global-gp">
+<h2>Separable Fourier prior for a global GP<a class="headerlink" href="#separable-fourier-prior-for-a-global-gp" title="Link to this heading">#</a></h2>
+<p>A global GP with one ORF and a diagonal Fourier spectrum has the coefficient
+covariance <span class="math notranslate nohighlight">\(\Gamma \otimes \mathrm{diag}(\phi)\)</span> (<span class="math notranslate nohighlight">\(\Gamma\)</span> the constant ORF
+matrix, <span class="math notranslate nohighlight">\(\phi(\theta)\)</span> the spectrum). <code class="docutils literal notranslate"><span class="pre">makeglobalgp_fourier</span></code> records that
+structure on the GP as <code class="docutils literal notranslate"><span class="pre">gp.separable_prior</span></code>, and on the metamath path
+<code class="docutils literal notranslate"><span class="pre">ArrayLikelihood.clogL</span></code> then evaluates the coefficient prior from the Cholesky
+factor of <span class="math notranslate nohighlight">\(\Gamma\)</span>, computed once, without building or factorizing the dense
+<span class="math notranslate nohighlight">\((n_{\rm psr} k \times n_{\rm psr} k)\)</span> matrix. The value of <code class="docutils literal notranslate"><span class="pre">clogL</span></code> is
+unchanged, and nothing has to be switched on.</p>
+<p>The structure is recorded when all of these hold:</p>
+<ul class="simple">
+<li><p>one prior and one ORF are passed (not lists of several);</p></li>
+<li><p>the PSD is tagged as returning one independent variance per Fourier
+coefficient. Tagged are <code class="docutils literal notranslate"><span class="pre">powerlaw</span></code>, <code class="docutils literal notranslate"><span class="pre">brokenpowerlaw</span></code>, <code class="docutils literal notranslate"><span class="pre">freespectrum</span></code>, the
+spectra returned by <code class="docutils literal notranslate"><span class="pre">makepowerlaw_crn</span></code>, <code class="docutils literal notranslate"><span class="pre">make_powerlaw_brokencrn</span></code>,
+<code class="docutils literal notranslate"><span class="pre">make_brokenpowerlaw_brokencrn</span></code> and <code class="docutils literal notranslate"><span class="pre">makefreespectrum_crn</span></code>, and a
+<code class="docutils literal notranslate"><span class="pre">make_combined_crn</span></code> of two tagged spectra. <code class="docutils literal notranslate"><span class="pre">powerlaw_cutoff</span></code> is not. A
+custom PSD opts in with
+<code class="docutils literal notranslate"><span class="pre">discovery.structured.diagonal_fourier_covariance(psd)</span></code>;</p></li>
+<li><p>the ORF matrix is symmetric positive definite.</p></li>
+</ul>
+<p>Otherwise <code class="docutils literal notranslate"><span class="pre">separable_prior</span></code> is not set and the prior is evaluated from the
+dense matrix or its analytic inverse (below). <code class="docutils literal notranslate"><span class="pre">clogL</span></code> is the only consumer;
+the marginal <code class="docutils literal notranslate"><span class="pre">logL</span></code> does not read <code class="docutils literal notranslate"><span class="pre">separable_prior</span></code>.</p>
+<section id="separable-prior-internals">
+<h3>Separable prior internals<a class="headerlink" href="#separable-prior-internals" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">discovery.structured.SeparableFourierPrior</span></code> holds <code class="docutils literal notranslate"><span class="pre">orf_cholesky</span></code>,
+<code class="docutils literal notranslate"><span class="pre">orf_logdet</span></code>, <code class="docutils literal notranslate"><span class="pre">orf_diagonal</span></code> and the <code class="docutils literal notranslate"><span class="pre">spectrum(params)</span></code> callable (<code class="docutils literal notranslate"><span class="pre">.params</span></code>
+are the spectrum’s). <code class="docutils literal notranslate"><span class="pre">SeparableFourierPrior.build(orf,</span> <span class="pre">spectrum)</span></code> raises
+<code class="docutils literal notranslate"><span class="pre">numpy.linalg.LinAlgError</span></code> unless <code class="docutils literal notranslate"><span class="pre">orf</span></code> is symmetric positive definite;
+<code class="docutils literal notranslate"><span class="pre">makeglobalgp_fourier</span></code> catches that and attaches nothing.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">structured.separable_contrib(c,</span> <span class="pre">phi,</span> <span class="pre">orf_cholesky,</span> <span class="pre">orf_logdet)</span></code> is the
+log-density of the <code class="docutils literal notranslate"><span class="pre">(npsr,</span> <span class="pre">k)</span></code> coefficients.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">metamath.CompoundGP._build_mixed_logprior</span></code> picks, per dense GP: the
+separable node if <code class="docutils literal notranslate"><span class="pre">gp.separable_prior</span></code> is set; else, when the GP carries an
+analytic <code class="docutils literal notranslate"><span class="pre">(inverse,</span> <span class="pre">logabsdet)</span></code> (<code class="docutils literal notranslate"><span class="pre">gp.Phi_inv</span></code> or <code class="docutils literal notranslate"><span class="pre">gp.Phi.inv</span></code>),
+<code class="docutils literal notranslate"><span class="pre">inverse_coefficient_logprior</span></code>, which does not factorize <span class="math notranslate nohighlight">\(\Phi\)</span>; else
+<code class="docutils literal notranslate"><span class="pre">dense_coefficient_logprior</span></code> (one LU factorization).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SeparableFourierPrior.marginal_precision(params)</span></code> returns
+<code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">diag(Γ</span> <span class="pre">⊗</span> <span class="pre">diag(φ))</span></code> as an <code class="docutils literal notranslate"><span class="pre">(npsr,</span> <span class="pre">k)</span></code> float64 array. Nothing in the
+package calls it yet.</p></li>
+<li><p>Tests: <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_structured_prior.py</span></code> (separable against the
+dense log-prior, factory attachment rules, node selection, the LU and
+analytic-inverse priors against the dense reference, <code class="docutils literal notranslate"><span class="pre">clogL</span></code> with and
+without the tag).</p></li>
+</ul>
+</section>
+</section>
 <section id="status-and-remaining-work">
 <h2>Status and remaining work<a class="headerlink" href="#status-and-remaining-work" title="Link to this heading">#</a></h2>
 <ul class="simple">
@@ -1017,6 +1067,10 @@ exercised on real analyses (this review is part of that).</p></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#single-precision-float32-on-gpu">Single precision (float32) on GPU</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#separable-fourier-prior-for-a-global-gp">Separable Fourier prior for a global GP</a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#separable-prior-internals">Separable prior internals</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#status-and-remaining-work">Status and remaining work</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pointers">Pointers</a></li>
 </ul>
