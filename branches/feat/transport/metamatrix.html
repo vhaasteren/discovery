@@ -929,6 +929,10 @@ transport explicitly instead (below).</p></li>
 residual, so <span class="math notranslate nohighlight">\(\mu\)</span> is the conditional mode given the ExtSignal and follows
 its parameters. The Jacobian does not depend on them.</p></li>
 </ul>
+<p><code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> builds this transport with
+<code class="docutils literal notranslate"><span class="pre">discovery.transport.decenter(psls,</span> <span class="pre">commongp,</span> <span class="pre">globalgp,</span> <span class="pre">extsignals)</span></code> when
+<code class="docutils literal notranslate"><span class="pre">clogL</span></code> is first built. Call that function yourself to inspect the transport
+(<code class="docutils literal notranslate"><span class="pre">.diagnostics()</span></code>, <code class="docutils literal notranslate"><span class="pre">.validate(params)</span></code>) or to pass it on as <code class="docutils literal notranslate"><span class="pre">transport=</span></code>.</p>
 <p>The recipes <code class="docutils literal notranslate"><span class="pre">decenter_intrinsic_rn</span></code>, <code class="docutils literal notranslate"><span class="pre">decenter_intrinsic_rn_global_hd</span></code>,
 <code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw</span></code> and <code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw_global_hd</span></code> in
 <code class="docutils literal notranslate"><span class="pre">discovery.recipes</span></code> are built this way.</p>
