@@ -870,17 +870,22 @@
 <span class="sd">    A diagonal prior gives `1 / Phi`; a dense global prior (`npsr` set) gives</span>
 <span class="sd">    the reciprocal of its diagonal as (npsr, k). `slot` selects one pulsar's</span>
 <span class="sd">    row. Rows that differ only in `slot` share one source, which lets</span>
-<span class="sd">    `ArrayTransport` evaluate the prior once for all pulsars.</span>
+<span class="sd">    `ArrayTransport` evaluate the prior once for all pulsars. A `separable`</span>
+<span class="sd">    prior supplies the same (npsr, k) array without the dense `getN`.</span>
 <span class="sd">    """</span>
     <span class="n">getN</span><span class="p">:</span> <span class="nb">object</span>
     <span class="n">npsr</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">slot</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">separable</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">params</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">getN</span><span class="p">,</span> <span class="s1">'params'</span><span class="p">,</span> <span class="p">[]))</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">separable</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">getN</span><span class="p">,</span> <span class="s1">'params'</span><span class="p">,</span> <span class="p">[]))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">separable</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">P</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">separable</span><span class="o">.</span><span class="n">marginal_precision</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">P</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">slot</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">P</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">slot</span><span class="p">]</span>
         <span class="c1"># The reciprocal is taken in the bake dtype: a float32 reciprocal of a</span>
         <span class="c1"># (1 ns)^2-scale variance is quantized, and its second derivative</span>
         <span class="c1"># (phi**-3) overflows.</span>
@@ -1011,7 +1016,8 @@
     <span class="k">return</span> <span class="n">TransportBlock</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">F</span><span class="p">,</span>
                           <span class="n">_single_key_index</span><span class="p">(</span><span class="n">globalgp</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">psr_slot</span><span class="p">,</span>
                                             <span class="n">F</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">name</span><span class="p">),</span>
-                          <span class="n">_InversePhi</span><span class="p">(</span><span class="n">globalgp</span><span class="o">.</span><span class="n">Phi</span><span class="o">.</span><span class="n">getN</span><span class="p">,</span> <span class="n">npsr</span><span class="o">=</span><span class="n">npsr</span><span class="p">,</span> <span class="n">slot</span><span class="o">=</span><span class="n">psr_slot</span><span class="p">),</span>
+                          <span class="n">_InversePhi</span><span class="p">(</span><span class="n">globalgp</span><span class="o">.</span><span class="n">Phi</span><span class="o">.</span><span class="n">getN</span><span class="p">,</span> <span class="n">npsr</span><span class="o">=</span><span class="n">npsr</span><span class="p">,</span> <span class="n">slot</span><span class="o">=</span><span class="n">psr_slot</span><span class="p">,</span>
+                                      <span class="n">separable</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span><span class="n">globalgp</span><span class="p">,</span> <span class="s1">'separable_prior'</span><span class="p">,</span> <span class="kc">None</span><span class="p">)),</span>
                           <span class="n">conditioner_kind</span><span class="o">=</span><span class="s2">"curn_inverse_marginal"</span><span class="p">)</span></div>
 
 
