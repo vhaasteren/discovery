@@ -805,7 +805,7 @@
 
 <span class="sd">    W  = [W_1 | ... | W_B]                        (n_toa, k)</span>
 <span class="sd">    G0 = W^T N0^-1 W                              baked once</span>
-<span class="sd">    b0 = W^T N0^-1 r0                             baked once</span>
+<span class="sd">    b0 = W^T N0^-1 r0                             baked, or live in r(theta)</span>
 <span class="sd">    A(params) = G0 + diag(p(params)) = L L^T</span>
 <span class="sd">    q   = mu + L^-T xi</span>
 <span class="sd">    mu  = A^-1 b0                                 0 if origin="zero"</span>
@@ -813,9 +813,12 @@
 
 <span class="sd">`origin` only chooses the point the map whitens about: the conditional mode</span>
 <span class="sd">`A^-1 b0`, or zero (the prior mean). Either way the map is the non-centered</span>
-<span class="sd">one. mu is a translation and never enters ldJ. For any positive-definite</span>
-<span class="sd">A(params) the map is a bijection with a tracked Jacobian, so the transformed</span>
-<span class="sd">density is exact however well A approximates the posterior precision.</span>
+<span class="sd">one. mu is a translation and never enters ldJ. When the reference residual</span>
+<span class="sd">depends on parameters, b0 is `W^T N0^-1 r(theta)` at apply time and only</span>
+<span class="sd">`N0^-1 W` is baked; a parameter-free residual function is folded and baked</span>
+<span class="sd">like an array. For any positive-definite A(params) the map is a bijection</span>
+<span class="sd">with a tracked Jacobian, so the transformed density is exact however well A</span>
+<span class="sd">approximates the posterior precision.</span>
 
 <span class="sd">Failure semantics: construction raises, `validate` raises, and `apply` is</span>
 <span class="sd">NaN-propagating JAX.</span>
@@ -1182,6 +1185,25 @@
         <span class="k">return</span> <span class="n">rp</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_resolve_residual</span><span class="p">(</span><span class="n">reference_residual</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return `(const_array, None)` or `(None, fn)`.</span>
+
+<span class="sd">    An array stays NumPy float64, so the baked `b0` is not rounded by JAX's</span>
+<span class="sd">    default dtype. A callable or a metamath graph goes through</span>
+<span class="sd">    `metamath._materialize`; `fn` has `.params` and is called as</span>
+<span class="sd">    `fn(params=params)`. A parameter-free function is evaluated once and</span>
+<span class="sd">    returned as a constant array.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">callable</span><span class="p">(</span><span class="n">reference_residual</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reference_residual</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">reference_residual</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span> <span class="kc">None</span>
+    <span class="n">const</span><span class="p">,</span> <span class="n">fn</span> <span class="o">=</span> <span class="n">metamath</span><span class="o">.</span><span class="n">_materialize</span><span class="p">(</span><span class="n">reference_residual</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">fn</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">fn</span><span class="p">,</span> <span class="s2">"params"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">fn</span><span class="p">,</span> <span class="s2">"args"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">fn</span><span class="p">(</span><span class="n">params</span><span class="o">=</span><span class="p">{}),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">const</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">const</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="kc">None</span><span class="p">,</span> <span class="n">fn</span>
+
+
 <div class="viewcode-block" id="Transport">
 <a class="viewcode-back" href="../../api/transport.html#discovery.transport.Transport">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Transport</span><span class="p">(</span><span class="n">_Reparam</span><span class="p">):</span>
@@ -1194,6 +1216,11 @@
 <span class="sd">    `origin_extsignals` (a list of `utils.ExtSignal`, with `psr_slot` naming</span>
 <span class="sd">    this pulsar's row) subtracts those deterministic signals from the</span>
 <span class="sd">    reference residual, so mu follows their parameters; ldJ is unchanged.</span>
+
+<span class="sd">    A reference residual that depends on parameters (a pulsar delay) is</span>
+<span class="sd">    evaluated at apply time; only `N0^-1 W` is baked, in the bake dtype.</span>
+<span class="sd">    A parameter-free residual function is folded to a constant and baked</span>
+<span class="sd">    like an array. ldJ does not depend on the residual.</span>
 
 <span class="sd">    `softclip` (`{block name: zmax}`) bounds mu on those blocks to</span>
 <span class="sd">    `zmax * tanh(mu / zmax)`; like any translation it leaves ldJ unchanged.</span>
@@ -1280,15 +1307,23 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_G0</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">G0</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_residual_fn</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">origin</span> <span class="o">==</span> <span class="s2">"conditional_mode"</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">reference_residual</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                     <span class="s1">'origin="conditional_mode" requires reference_residual'</span><span class="p">)</span>
-            <span class="n">r0</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">reference_residual</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">r0</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ntoa</span><span class="p">,):</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"reference_residual has shape </span><span class="si">{</span><span class="n">r0</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">; "</span>
-                                 <span class="sa">f</span><span class="s2">"expected (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_ntoa</span><span class="si">}</span><span class="s2">,)"</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">N0mW</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">r0</span><span class="p">)</span>
+            <span class="n">r0</span><span class="p">,</span> <span class="n">fn</span> <span class="o">=</span> <span class="n">_resolve_residual</span><span class="p">(</span><span class="n">reference_residual</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">fn</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">r0</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ntoa</span><span class="p">,):</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"reference_residual has shape </span><span class="si">{</span><span class="n">r0</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">; "</span>
+                                     <span class="sa">f</span><span class="s2">"expected (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_ntoa</span><span class="si">}</span><span class="s2">,)"</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">N0mW</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">r0</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="c1"># N0^-1 W does not depend on the residual. TOA counts differ</span>
+                <span class="c1"># across pulsars, so the operator stays per pulsar and the</span>
+                <span class="c1"># residual is applied at `apply` time.</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_residual_fn</span> <span class="o">=</span> <span class="n">fn</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_N0mW</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">N0mW</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reference_noise</span><span class="p">,</span> <span class="n">ClassTracking</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">origin_extsignals</span><span class="p">:</span>
@@ -1296,6 +1331,10 @@
                     <span class="s2">"class_tracking does not support origin_extsignals: "</span>
                     <span class="s2">"their products W^T N0^-1 Fext would stay frozen while "</span>
                     <span class="s2">"the projection of the residual follows the noise"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_residual_fn</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
+                    <span class="s2">"class_tracking does not support a reference residual "</span>
+                    <span class="s2">"that depends on parameters"</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_tracking</span> <span class="o">=</span> <span class="n">reference_noise</span><span class="o">.</span><span class="n">bake</span><span class="p">(</span>
                 <span class="n">W</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ntoa</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">r0</span><span class="p">)</span>
 
@@ -1318,6 +1357,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">params</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">()</span><span class="o">.</span><span class="n">union</span><span class="p">(</span>
             <span class="o">*</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">conditioner_precision</span><span class="o">.</span><span class="n">params</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">blocks</span><span class="p">),</span>
             <span class="o">*</span><span class="p">(</span><span class="n">coeffs</span><span class="o">.</span><span class="n">params</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">coeffs</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_residual_fn</span><span class="p">,</span> <span class="s2">"params"</span><span class="p">,</span> <span class="p">())</span> <span class="ow">or</span> <span class="p">(),</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_tracking</span><span class="o">.</span><span class="n">struct</span><span class="o">.</span><span class="n">params</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tracking</span> <span class="k">else</span> <span class="p">[]))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_precision</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
@@ -1335,16 +1375,25 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_factor</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_system</span><span class="p">(</span><span class="n">params</span><span class="p">)[:</span><span class="mi">2</span><span class="p">]</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_origin_rhs</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">b0</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Right-hand side `W^T N0^-1 (r - F_ext c_ext)`, shape `(k,)`; `b0`</span>
+<span class="sd">        is the constant-residual term from `_system`."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_residual_fn</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">rhs</span> <span class="o">=</span> <span class="n">b0</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">rhs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_N0mW</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_residual_fn</span><span class="p">(</span><span class="n">params</span><span class="o">=</span><span class="n">params</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">E0</span><span class="p">,</span> <span class="n">coeffs</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span><span class="p">:</span>
+            <span class="n">rhs</span> <span class="o">=</span> <span class="n">rhs</span> <span class="o">-</span> <span class="n">E0</span> <span class="o">@</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">coeffs</span><span class="p">(</span><span class="n">params</span><span class="p">))[</span><span class="n">slot</span><span class="p">]</span>
+        <span class="k">return</span> <span class="n">rhs</span>
+
 <div class="viewcode-block" id="Transport.apply">
 <a class="viewcode-back" href="../../api/transport.html#discovery.transport.Transport.apply">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">apply</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">xi</span><span class="p">):</span>
-        <span class="n">cf</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">rhs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_system</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+        <span class="n">cf</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">b0</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_system</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
         <span class="n">q</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jsp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">solve_triangular</span><span class="p">(</span><span class="n">cf</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">xi</span><span class="p">,</span> <span class="n">trans</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">lower</span><span class="o">=</span><span class="n">cf</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
         <span class="n">ldJ</span> <span class="o">=</span> <span class="o">-</span><span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">diag</span><span class="p">(</span><span class="n">cf</span><span class="p">[</span><span class="mi">0</span><span class="p">])))</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">for</span> <span class="n">E0</span><span class="p">,</span> <span class="n">coeffs</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span><span class="p">:</span>
-                <span class="n">rhs</span> <span class="o">=</span> <span class="n">rhs</span> <span class="o">-</span> <span class="n">E0</span> <span class="o">@</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">coeffs</span><span class="p">(</span><span class="n">params</span><span class="p">))[</span><span class="n">slot</span><span class="p">]</span>
-            <span class="n">mu</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jsp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cho_solve</span><span class="p">(</span><span class="n">cf</span><span class="p">,</span> <span class="n">rhs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">origin</span> <span class="o">==</span> <span class="s2">"conditional_mode"</span><span class="p">:</span>
+            <span class="n">mu</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jsp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cho_solve</span><span class="p">(</span><span class="n">cf</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_origin_rhs</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">b0</span><span class="p">))</span>
             <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">sli</span><span class="p">,</span> <span class="n">zmax</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_softclip</span><span class="p">:</span>
                 <span class="n">mu</span> <span class="o">=</span> <span class="n">mu</span><span class="o">.</span><span class="n">at</span><span class="p">[</span><span class="n">sli</span><span class="p">]</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">zmax</span> <span class="o">*</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">tanh</span><span class="p">(</span><span class="n">mu</span><span class="p">[</span><span class="n">sli</span><span class="p">]</span> <span class="o">/</span> <span class="n">zmax</span><span class="p">))</span>
             <span class="n">q</span> <span class="o">=</span> <span class="n">q</span> <span class="o">+</span> <span class="n">mu</span>
@@ -1641,8 +1690,17 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_conditioner_precision</span> <span class="o">=</span> <span class="n">_array_conditioner</span><span class="p">(</span><span class="n">transports</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span> <span class="o">=</span> <span class="n">_batched_extsignals</span><span class="p">(</span><span class="n">transports</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_G0</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnparray</span><span class="p">([</span><span class="n">t</span><span class="o">.</span><span class="n">_G0</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">transports</span><span class="p">])</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="o">=</span> <span class="p">(</span><span class="n">kh</span><span class="o">.</span><span class="n">jnparray</span><span class="p">([</span><span class="n">t</span><span class="o">.</span><span class="n">_b0</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">transports</span><span class="p">])</span>
-                    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">origin</span> <span class="o">==</span> <span class="s2">"conditional_mode"</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="c1"># Constant rows are the baked b0. A live residual has a different</span>
+        <span class="c1"># TOA count on every pulsar, so those rows are filled in `apply`.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_live</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">t</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">transports</span><span class="p">)</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">_residual_fn</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">origin</span> <span class="o">!=</span> <span class="s2">"conditional_mode"</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">_live</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnparray</span><span class="p">([</span>
+                <span class="n">t</span><span class="o">.</span><span class="n">_b0</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">_residual_fn</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">transports</span><span class="p">])</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnparray</span><span class="p">([</span><span class="n">t</span><span class="o">.</span><span class="n">_b0</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">transports</span><span class="p">])</span>
 
 <div class="viewcode-block" id="ArrayTransport.apply">
 <a class="viewcode-back" href="../../api/transport.html#discovery.transport.ArrayTransport.apply">[docs]</a>
@@ -1659,6 +1717,10 @@
         <span class="n">ldJ</span> <span class="o">=</span> <span class="o">-</span><span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">logdet</span><span class="p">(</span><span class="n">cf</span><span class="p">[</span><span class="mi">0</span><span class="p">][:,</span> <span class="n">i1</span><span class="p">,</span> <span class="n">i2</span><span class="p">])</span>            <span class="c1"># summed over pulsars</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">rhs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span>
+            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_live</span><span class="p">:</span>
+                <span class="n">t</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">transports</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+                <span class="n">rhs</span> <span class="o">=</span> <span class="n">rhs</span><span class="o">.</span><span class="n">at</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">set</span><span class="p">(</span>
+                    <span class="n">t</span><span class="o">.</span><span class="n">_N0mW</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">_residual_fn</span><span class="p">(</span><span class="n">params</span><span class="o">=</span><span class="n">params</span><span class="p">)))</span>
             <span class="k">for</span> <span class="n">E0</span><span class="p">,</span> <span class="n">coeffs</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span><span class="p">:</span>
                 <span class="n">rhs</span> <span class="o">=</span> <span class="n">rhs</span> <span class="o">-</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">"ijk,ik-&gt;ij"</span><span class="p">,</span> <span class="n">E0</span><span class="p">,</span>
                                           <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">coeffs</span><span class="p">(</span><span class="n">params</span><span class="p">)))</span>
@@ -1712,6 +1774,8 @@
 <span class="sd">    Per pulsar: one block per commongp (plus the CURN view of `globalgp`),</span>
 <span class="sd">    the pulsar's own kernel `psl.N` frozen as reference noise, and the</span>
 <span class="sd">    conditional mode given its residuals minus any `extsignals` as origin.</span>
+<span class="sd">    A residual that depends on parameters (a pulsar delay) is evaluated at</span>
+<span class="sd">    apply time, so the mean follows those parameters.</span>
 
 <span class="sd">    A per-pulsar kernel with free parameters cannot be frozen and raises;</span>
 <span class="sd">    build the `Transport`s by hand with a pinned reference noise instead.</span>

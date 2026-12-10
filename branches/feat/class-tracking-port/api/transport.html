@@ -809,7 +809,7 @@ and an optional reference residual r0:</p>
 <blockquote>
 <div><p>W  = [W_1 | … | W_B]                        (n_toa, k)
 G0 = W^T N0^-1 W                              baked once
-b0 = W^T N0^-1 r0                             baked once
+b0 = W^T N0^-1 r0                             baked, or live in r(theta)
 A(params) = G0 + diag(p(params)) = L L^T
 q   = mu + L^-T xi
 mu  = A^-1 b0                                 0 if origin=”zero”
@@ -817,9 +817,12 @@ ldJ = -sum_i log L_ii                         log|dq/dxi|</p>
 </div></blockquote>
 <p><cite>origin</cite> only chooses the point the map whitens about: the conditional mode
 <cite>A^-1 b0</cite>, or zero (the prior mean). Either way the map is the non-centered
-one. mu is a translation and never enters ldJ. For any positive-definite
-A(params) the map is a bijection with a tracked Jacobian, so the transformed
-density is exact however well A approximates the posterior precision.</p>
+one. mu is a translation and never enters ldJ. When the reference residual
+depends on parameters, b0 is <cite>W^T N0^-1 r(theta)</cite> at apply time and only
+<cite>N0^-1 W</cite> is baked; a parameter-free residual function is folded and baked
+like an array. For any positive-definite A(params) the map is a bijection
+with a tracked Jacobian, so the transformed density is exact however well A
+approximates the posterior precision.</p>
 <p>Failure semantics: construction raises, <cite>validate</cite> raises, and <cite>apply</cite> is
 NaN-propagating JAX.</p>
 <dl class="py data">
@@ -959,6 +962,10 @@ ldJ = -sum(log diag L).</p>
 <p><cite>origin_extsignals</cite> (a list of <cite>utils.ExtSignal</cite>, with <cite>psr_slot</cite> naming
 this pulsar’s row) subtracts those deterministic signals from the
 reference residual, so mu follows their parameters; ldJ is unchanged.</p>
+<p>A reference residual that depends on parameters (a pulsar delay) is
+evaluated at apply time; only <cite>N0^-1 W</cite> is baked, in the bake dtype.
+A parameter-free residual function is folded to a constant and baked
+like an array. ldJ does not depend on the residual.</p>
 <p><cite>softclip</cite> (<cite>{block name: zmax}</cite>) bounds mu on those blocks to
 <cite>zmax * tanh(mu / zmax)</cite>; like any translation it leaves ldJ unchanged.</p>
 <p>With a <cite>class_tracking</cite> reference noise, G0 and b0 are replaced at each
@@ -1080,7 +1087,9 @@ per pulsar.</p>
 <dd><p>The <cite>ArrayLikelihood(decenter=True)</cite> transport, as an <cite>ArrayTransport</cite>.</p>
 <p>Per pulsar: one block per commongp (plus the CURN view of <cite>globalgp</cite>),
 the pulsar’s own kernel <cite>psl.N</cite> frozen as reference noise, and the
-conditional mode given its residuals minus any <cite>extsignals</cite> as origin.</p>
+conditional mode given its residuals minus any <cite>extsignals</cite> as origin.
+A residual that depends on parameters (a pulsar delay) is evaluated at
+apply time, so the mean follows those parameters.</p>
 <p>A per-pulsar kernel with free parameters cannot be frozen and raises;
 build the <a href="#id1"><span class="problematic" id="id2">`</span></a>Transport`s by hand with a pinned reference noise instead.</p>
 </dd></dl>

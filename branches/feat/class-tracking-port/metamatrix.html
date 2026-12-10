@@ -1256,6 +1256,8 @@ transport explicitly instead (below).</p></li>
 <li><p>With <code class="docutils literal notranslate"><span class="pre">extsignals=</span></code>, those signals are subtracted from the reference
 residual, so <span class="math notranslate nohighlight">\(\mu\)</span> is the conditional mode given the ExtSignal and follows
 its parameters. The Jacobian does not depend on them.</p></li>
+<li><p>Pulsar delays are subtracted from the reference residual, so <span class="math notranslate nohighlight">\(\mu\)</span> follows
+their parameters. The Jacobian does not depend on the residual.</p></li>
 </ul>
 <p><code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> builds this transport with
 <code class="docutils literal notranslate"><span class="pre">discovery.transport.decenter(psls,</span> <span class="pre">commongp,</span> <span class="pre">globalgp,</span> <span class="pre">extsignals)</span></code> when
