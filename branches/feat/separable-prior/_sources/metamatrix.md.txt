@@ -254,8 +254,8 @@ the marginal `logL` does not read `separable_prior`.
 ### Separable prior internals
 
 - `discovery.structured.SeparableFourierPrior` holds `orf_cholesky`,
-  `orf_logdet`, `orf_diagonal` and the `spectrum(params)` callable (`.params`
-  are the spectrum's). `SeparableFourierPrior.build(orf, spectrum)` raises
+  `orf_logdet` and the `spectrum(params)` callable.
+  `SeparableFourierPrior.build(orf, spectrum)` raises
   `numpy.linalg.LinAlgError` unless `orf` is symmetric positive definite;
   `makeglobalgp_fourier` catches that and attaches nothing.
 - `structured.separable_contrib(c, phi, orf_cholesky, orf_logdet)` is the
@@ -265,9 +265,6 @@ the marginal `logL` does not read `separable_prior`.
   analytic `(inverse, logabsdet)` (`gp.Phi_inv` or `gp.Phi.inv`),
   `inverse_coefficient_logprior`, which does not factorize $\Phi$; else
   `dense_coefficient_logprior` (one LU factorization).
-- `SeparableFourierPrior.marginal_precision(params)` returns
-  `1 / diag(Γ ⊗ diag(φ))` as an `(npsr, k)` float64 array. Nothing in the
-  package calls it yet.
 - Tests: `tests/metamatrix/test_structured_prior.py` (separable against the
   dense log-prior, factory attachment rules, node selection, the LU and
   analytic-inverse priors against the dense reference, `clogL` with and

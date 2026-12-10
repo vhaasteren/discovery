@@ -961,8 +961,8 @@ the marginal <code class="docutils literal notranslate"><span class="pre">logL</
 <h3>Separable prior internals<a class="headerlink" href="#separable-prior-internals" title="Link to this heading">#</a></h3>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">discovery.structured.SeparableFourierPrior</span></code> holds <code class="docutils literal notranslate"><span class="pre">orf_cholesky</span></code>,
-<code class="docutils literal notranslate"><span class="pre">orf_logdet</span></code>, <code class="docutils literal notranslate"><span class="pre">orf_diagonal</span></code> and the <code class="docutils literal notranslate"><span class="pre">spectrum(params)</span></code> callable (<code class="docutils literal notranslate"><span class="pre">.params</span></code>
-are the spectrum’s). <code class="docutils literal notranslate"><span class="pre">SeparableFourierPrior.build(orf,</span> <span class="pre">spectrum)</span></code> raises
+<code class="docutils literal notranslate"><span class="pre">orf_logdet</span></code> and the <code class="docutils literal notranslate"><span class="pre">spectrum(params)</span></code> callable.
+<code class="docutils literal notranslate"><span class="pre">SeparableFourierPrior.build(orf,</span> <span class="pre">spectrum)</span></code> raises
 <code class="docutils literal notranslate"><span class="pre">numpy.linalg.LinAlgError</span></code> unless <code class="docutils literal notranslate"><span class="pre">orf</span></code> is symmetric positive definite;
 <code class="docutils literal notranslate"><span class="pre">makeglobalgp_fourier</span></code> catches that and attaches nothing.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">structured.separable_contrib(c,</span> <span class="pre">phi,</span> <span class="pre">orf_cholesky,</span> <span class="pre">orf_logdet)</span></code> is the
@@ -972,9 +972,6 @@ separable node if <code class="docutils literal notranslate"><span class="pre">g
 analytic <code class="docutils literal notranslate"><span class="pre">(inverse,</span> <span class="pre">logabsdet)</span></code> (<code class="docutils literal notranslate"><span class="pre">gp.Phi_inv</span></code> or <code class="docutils literal notranslate"><span class="pre">gp.Phi.inv</span></code>),
 <code class="docutils literal notranslate"><span class="pre">inverse_coefficient_logprior</span></code>, which does not factorize <span class="math notranslate nohighlight">\(\Phi\)</span>; else
 <code class="docutils literal notranslate"><span class="pre">dense_coefficient_logprior</span></code> (one LU factorization).</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">SeparableFourierPrior.marginal_precision(params)</span></code> returns
-<code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">diag(Γ</span> <span class="pre">⊗</span> <span class="pre">diag(φ))</span></code> as an <code class="docutils literal notranslate"><span class="pre">(npsr,</span> <span class="pre">k)</span></code> float64 array. Nothing in the
-package calls it yet.</p></li>
 <li><p>Tests: <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_structured_prior.py</span></code> (separable against the
 dense log-prior, factory attachment rules, node selection, the LU and
 analytic-inverse priors against the dense reference, <code class="docutils literal notranslate"><span class="pre">clogL</span></code> with and
