@@ -1303,11 +1303,20 @@ their parameters. The Jacobian does not depend on the residual.</p></li>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tr.reference_noise_frozen(kernel,</span> <span class="pre">params0,</span> <span class="pre">description=None)</span></code></p></td>
 <td><p>Freeze a metamath kernel’s solve at <code class="docutils literal notranslate"><span class="pre">params0</span></code> (e.g. a noisedict), which must pin every parameter of the kernel.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tr.Transport(blocks,</span> <span class="pre">*,</span> <span class="pre">reference_noise,</span> <span class="pre">reference_residual=None,</span> <span class="pre">origin=&quot;conditional_mode&quot;,</span> <span class="pre">origin_extsignals=None,</span> <span class="pre">psr_slot=None)</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tr.Transport(blocks,</span> <span class="pre">*,</span> <span class="pre">reference_noise,</span> <span class="pre">reference_residual=None,</span> <span class="pre">origin=&quot;conditional_mode&quot;,</span> <span class="pre">origin_extsignals=None,</span> <span class="pre">psr_slot=None,</span> <span class="pre">softclip=None)</span></code></p></td>
 <td><p>One pulsar’s map. <code class="docutils literal notranslate"><span class="pre">apply(params,</span> <span class="pre">xi)</span></code> returns <code class="docutils literal notranslate"><span class="pre">(q,</span> <span class="pre">ldJ)</span></code>; also <code class="docutils literal notranslate"><span class="pre">params</span></code>, <code class="docutils literal notranslate"><span class="pre">index</span></code>, <code class="docutils literal notranslate"><span class="pre">dimension</span></code>, <code class="docutils literal notranslate"><span class="pre">split(q)</span></code>, <code class="docutils literal notranslate"><span class="pre">validate(params)</span></code>, <code class="docutils literal notranslate"><span class="pre">diagnostics(params=None,</span> <span class="pre">noise_solve=None)</span></code>, <code class="docutils literal notranslate"><span class="pre">as_reparam()</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tr.ArrayTransport(transports)</span></code></p></td>
-<td><p>The per-pulsar transports as one reparam on <code class="docutils literal notranslate"><span class="pre">(npsr,</span> <span class="pre">k)</span></code> coefficients. Requires equal dimension, a common <code class="docutils literal notranslate"><span class="pre">origin</span></code>, and either no ExtSignal origins or the same ones on every pulsar (each built with <code class="docutils literal notranslate"><span class="pre">psr_slot=i</span></code>).</p></td>
+<td><p>The per-pulsar transports as one reparam on <code class="docutils literal notranslate"><span class="pre">(npsr,</span> <span class="pre">k)</span></code> coefficients. Requires equal dimension, a common <code class="docutils literal notranslate"><span class="pre">origin</span></code>, and either no ExtSignal origins or the same ones on every pulsar (each built with <code class="docutils literal notranslate"><span class="pre">psr_slot=i</span></code>). Refuses transports with a <code class="docutils literal notranslate"><span class="pre">softclip</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tr.array_block(F,</span> <span class="pre">index,</span> <span class="pre">conditioner_precision,</span> <span class="pre">name=&quot;external&quot;)</span></code></p></td>
+<td><p>Block for a plain constant basis (e.g. a design matrix). <code class="docutils literal notranslate"><span class="pre">index</span></code> is <code class="docutils literal notranslate"><span class="pre">{coefficient</span> <span class="pre">name:</span> <span class="pre">slice(0,</span> <span class="pre">k)}</span></code>; <code class="docutils literal notranslate"><span class="pre">conditioner_precision</span></code> is the prior precision of the coefficients: a scalar, a <code class="docutils literal notranslate"><span class="pre">(k,)</span></code> vector, or a callable <code class="docutils literal notranslate"><span class="pre">params</span> <span class="pre">-&gt;</span> <span class="pre">(k,)</span></code> that carries <code class="docutils literal notranslate"><span class="pre">.params</span></code>. It has no default and is not checked when the block is built; <code class="docutils literal notranslate"><span class="pre">Transport.validate(params)</span></code> reports a non-finite or negative value.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tr.MarginalTransport(kernel,</span> <span class="pre">y,</span> <span class="pre">block,</span> <span class="pre">*,</span> <span class="pre">origin=&quot;conditional_mode&quot;)</span></code> / <code class="docutils literal notranslate"><span class="pre">tr.marginal_transport(...)</span></code></p></td>
+<td><p>One block conditioned on a live kernel instead of a frozen <span class="math notranslate nohighlight">\(N_0\)</span> (below).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">t.reference_noise_quadratic(vector)</span></code> / <code class="docutils literal notranslate"><span class="pre">t.reference_noise_standard_deviation()</span></code></p></td>
+<td><p>On <code class="docutils literal notranslate"><span class="pre">Transport</span></code>: <span class="math notranslate nohighlight">\(v^\top N_0^{-1} v\)</span> and <span class="math notranslate nohighlight">\(\sqrt{\mathrm{diag}\,N_0}\)</span> per TOA, under its frozen reference noise. The diagonal is available for <code class="docutils literal notranslate"><span class="pre">reference_noise(psr)</span></code> and, with <code class="docutils literal notranslate"><span class="pre">reference_noise_frozen</span></code>, for a <code class="docutils literal notranslate"><span class="pre">NoiseMatrix</span></code>, a <code class="docutils literal notranslate"><span class="pre">NoiseMatrixSM</span></code>, or a Woodbury stack of GPs on either; other kernels raise <code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code>.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1333,6 +1342,50 @@ diagnostics.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">apply</span></code> runs under JAX and propagates NaN. No floor or ridge is applied to a
 precision anywhere.</p></li>
 </ul>
+</section>
+<section id="bounding-the-origin-softclip">
+<h3>Bounding the origin: <code class="docutils literal notranslate"><span class="pre">softclip</span></code><a class="headerlink" href="#bounding-the-origin-softclip" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">Transport(...,</span> <span class="pre">softclip={block</span> <span class="pre">name:</span> <span class="pre">zmax})</span></code> replaces <span class="math notranslate nohighlight">\(\mu\)</span> on the named
+blocks by <span class="math notranslate nohighlight">\(z_{\max}\tanh(\mu / z_{\max})\)</span>. It is a translation like <span class="math notranslate nohighlight">\(\mu\)</span>
+itself, so the Jacobian is unchanged and the density stays exact. It requires
+<code class="docutils literal notranslate"><span class="pre">origin=&quot;conditional_mode&quot;</span></code>, a known block name and a positive <code class="docutils literal notranslate"><span class="pre">zmax</span></code> (each
+violation raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> at construction), and it is reported under
+<code class="docutils literal notranslate"><span class="pre">&quot;softclip&quot;</span></code> in <code class="docutils literal notranslate"><span class="pre">diagnostics()</span></code>. Because blocks are addressed by name, a
+<code class="docutils literal notranslate"><span class="pre">Transport</span></code> whose blocks share a name raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>, with or without
+<code class="docutils literal notranslate"><span class="pre">softclip</span></code>. <code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code> refuses transports that carry a <code class="docutils literal notranslate"><span class="pre">softclip</span></code>.</p>
+</section>
+<section id="conditioning-on-a-live-kernel-marginaltransport">
+<h3>Conditioning on a live kernel: <code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code><a class="headerlink" href="#conditioning-on-a-live-kernel-marginaltransport" title="Link to this heading">#</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">block</span> <span class="o">=</span> <span class="n">tr</span><span class="o">.</span><span class="n">array_block</span><span class="p">(</span><span class="n">M</span><span class="p">,</span> <span class="p">{</span><span class="s2">"psr_timing_coefficients(8)"</span><span class="p">:</span> <span class="nb">slice</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">8</span><span class="p">)},</span>
+                       <span class="n">conditioner_precision</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"timing"</span><span class="p">)</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">tr</span><span class="o">.</span><span class="n">marginal_transport</span><span class="p">(</span><span class="n">psl</span><span class="o">.</span><span class="n">N</span><span class="p">,</span> <span class="n">psl</span><span class="o">.</span><span class="n">y</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code> transports one block with the frozen <span class="math notranslate nohighlight">\(N_0\)</span> replaced by
+the covariance <span class="math notranslate nohighlight">\(C(\theta)\)</span> of <code class="docutils literal notranslate"><span class="pre">kernel</span></code>, a metamath Woodbury stack such as
+<code class="docutils literal notranslate"><span class="pre">PulsarLikelihood.N</span></code>:</p>
+<div class="math notranslate nohighlight">
+\[
+A(\theta) = W^\top C(\theta)^{-1} W + \mathrm{diag}\,p(\theta), \qquad
+\mu = A^{-1} W^\top C(\theta)^{-1} y .
+\]</div>
+<p>The GPs folded into <code class="docutils literal notranslate"><span class="pre">kernel</span></code> are thereby marginalized and only the block’s
+coefficients are transported; <code class="docutils literal notranslate"><span class="pre">y</span></code> is a fixed residual. <code class="docutils literal notranslate"><span class="pre">params</span></code> is the union
+of the kernel’s and the conditioner’s parameters. It is metamath-only
+(<code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code> otherwise) and raises <code class="docutils literal notranslate"><span class="pre">TypeError</span></code> for a kernel without
+<code class="docutils literal notranslate"><span class="pre">make_kernelsolve</span></code>. Two probes read the live kernel:
+<code class="docutils literal notranslate"><span class="pre">live_kernel_quadratic(params,</span> <span class="pre">vector)</span></code> (<span class="math notranslate nohighlight">\(v^\top C^{-1} v\)</span>) and
+<code class="docutils literal notranslate"><span class="pre">live_kernel_standard_deviation(params)</span></code> (<span class="math notranslate nohighlight">\(\sqrt{\mathrm{diag}\,C}\)</span>, for a
+<code class="docutils literal notranslate"><span class="pre">NoiseMatrix</span></code>, a <code class="docutils literal notranslate"><span class="pre">NoiseMatrixSM</span></code>, or a Woodbury stack of GPs on either;
+other kernels raise <code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code>). <code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code> subclasses
+<code class="docutils literal notranslate"><span class="pre">Transport</span></code> but has no frozen reference noise, so the inherited
+<code class="docutils literal notranslate"><span class="pre">reference_noise_*</span></code> methods are not meaningful on it.</p>
+</section>
+<section id="which-gps-does-clogl-sample-sampled-gps">
+<h3>Which GPs does <code class="docutils literal notranslate"><span class="pre">clogL</span></code> sample: <code class="docutils literal notranslate"><span class="pre">sampled_gps</span></code><a class="headerlink" href="#which-gps-does-clogl-sample-sampled-gps" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">PulsarLikelihood.sampled_gps</span></code> (metamath path) lists the variable GPs among
+the pulsar’s signals whose coefficients <code class="docutils literal notranslate"><span class="pre">clogL</span></code> samples, leaving out the
+global one (<code class="docutils literal notranslate"><span class="pre">gpname</span> <span class="pre">==</span> <span class="pre">'gw'</span></code>).</p>
 </section>
 <section id="baked-constants-are-float64">
 <h3>Baked constants are float64<a class="headerlink" href="#baked-constants-are-float64" title="Link to this heading">#</a></h3>
@@ -1361,6 +1414,15 @@ per-pulsar precisions.</p></li>
 <li><p>Tests: <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport.py</span></code> (parity with the former decentering
 closure, Jacobian, error paths, float64 bake) and
 <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport_structure.py</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code> reuses <code class="docutils literal notranslate"><span class="pre">kernel.make_kernelsolve(y,</span> <span class="pre">W,</span> <span class="pre">working=...)</span></code> for
+<span class="math notranslate nohighlight">\((W^\top C^{-1} y,\; W^\top C^{-1} W)\)</span> rather than a second copy of that
+algebra, and materializes it in <code class="docutils literal notranslate"><span class="pre">utils.bake_dtype()</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">WoodburyKernel.make_kernelsolve(y,</span> <span class="pre">T,</span> <span class="pre">working=None)</span></code> passes <code class="docutils literal notranslate"><span class="pre">working</span></code> on
+to <code class="docutils literal notranslate"><span class="pre">metamatrix.func</span></code>.</p></li>
+<li><p>A frozen reference noise carries <code class="docutils literal notranslate"><span class="pre">diagonal()</span></code> next to <code class="docutils literal notranslate"><span class="pre">solve()</span></code>;
+<code class="docutils literal notranslate"><span class="pre">reference_noise_standard_deviation()</span></code> reads it. One walker,
+<code class="docutils literal notranslate"><span class="pre">_kernel_diagonal</span></code>, serves both it and <code class="docutils literal notranslate"><span class="pre">live_kernel_standard_deviation</span></code>.</p></li>
+<li><p>Tests for these additions: <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport_extensions.py</span></code>.</p></li>
 </ul>
 </section>
 </section>
@@ -1610,6 +1672,9 @@ continue with the <a class="reference internal" href="metamatrix_dev.html"><span
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#decentering-and-transport">Decentering and transport</a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#decenter-true"><code class="docutils literal notranslate"><span class="pre">decenter=True</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#explicit-transport">Explicit transport</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#bounding-the-origin-softclip">Bounding the origin: <code class="docutils literal notranslate"><span class="pre">softclip</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#conditioning-on-a-live-kernel-marginaltransport">Conditioning on a live kernel: <code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#which-gps-does-clogl-sample-sampled-gps">Which GPs does <code class="docutils literal notranslate"><span class="pre">clogL</span></code> sample: <code class="docutils literal notranslate"><span class="pre">sampled_gps</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#baked-constants-are-float64">Baked constants are float64</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#transport-internals">Transport internals</a></li>
 </ul>
