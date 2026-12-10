@@ -981,10 +981,7 @@ its parameters. The Jacobian does not depend on them.</p></li>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tr.MarginalTransport(kernel,</span> <span class="pre">y,</span> <span class="pre">block,</span> <span class="pre">*,</span> <span class="pre">origin=&quot;conditional_mode&quot;)</span></code> / <code class="docutils literal notranslate"><span class="pre">tr.marginal_transport(...)</span></code></p></td>
 <td><p>One block conditioned on a live kernel instead of a frozen <span class="math notranslate nohighlight">\(N_0\)</span> (below).</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">t.fingerprint()</span></code></p></td>
-<td><p>On <code class="docutils literal notranslate"><span class="pre">Transport</span></code>, <code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code> and <code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code>: <code class="docutils literal notranslate"><span class="pre">&quot;sha256:…&quot;</span></code> digest of the structure reported by <code class="docutils literal notranslate"><span class="pre">diagnostics()</span></code>; independent of parameter values.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">t.reference_noise_quadratic(vector)</span></code> / <code class="docutils literal notranslate"><span class="pre">t.reference_noise_standard_deviation()</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">t.reference_noise_quadratic(vector)</span></code> / <code class="docutils literal notranslate"><span class="pre">t.reference_noise_standard_deviation()</span></code></p></td>
 <td><p>On <code class="docutils literal notranslate"><span class="pre">Transport</span></code>: <span class="math notranslate nohighlight">\(v^\top N_0^{-1} v\)</span> and <span class="math notranslate nohighlight">\(\sqrt{\mathrm{diag}\,N_0}\)</span> per TOA, under its frozen reference noise. The diagonal is available for <code class="docutils literal notranslate"><span class="pre">reference_noise(psr)</span></code> and, with <code class="docutils literal notranslate"><span class="pre">reference_noise_frozen</span></code>, for a <code class="docutils literal notranslate"><span class="pre">NoiseMatrix</span></code>, a <code class="docutils literal notranslate"><span class="pre">NoiseMatrixSM</span></code>, or a Woodbury stack of GPs on either; other kernels raise <code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code>.</p></td>
 </tr>
 </tbody>
@@ -1083,9 +1080,6 @@ per-pulsar precisions.</p></li>
 <li><p>Tests: <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport.py</span></code> (parity with the former decentering
 closure, Jacobian, error paths, float64 bake) and
 <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport_structure.py</span></code>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">fingerprint()</span></code> hashes <code class="docutils literal notranslate"><span class="pre">{&quot;schema&quot;,</span> <span class="pre">&quot;structure&quot;:</span> <span class="pre">diagnostics()}</span></code>; the schema
-strings are <code class="docutils literal notranslate"><span class="pre">discovery-transport-v1</span></code>, <code class="docutils literal notranslate"><span class="pre">discovery-array-transport-v1</span></code> and
-<code class="docutils literal notranslate"><span class="pre">discovery-marginal-transport-v1</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code> reuses <code class="docutils literal notranslate"><span class="pre">kernel.make_kernelsolve(y,</span> <span class="pre">W,</span> <span class="pre">working=...)</span></code> for
 <span class="math notranslate nohighlight">\((W^\top C^{-1} y,\; W^\top C^{-1} W)\)</span> rather than a second copy of that
 algebra, and materializes it in <code class="docutils literal notranslate"><span class="pre">utils.bake_dtype()</span></code>.</p></li>
