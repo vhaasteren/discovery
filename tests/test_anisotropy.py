@@ -467,6 +467,19 @@ class TestParameterDependentORF:
 
         assert sorted(gp.Phi.params) == ['gw_gamma', 'gw_log10_A']
         assert gp.factors is not None      # Kronecker shortcut still available
+        assert hasattr(gp, 'separable_prior')
+
+    def test_no_separable_prior(self):
+        """A sampled Gamma has no constant Cholesky factor, so no separable prior.
+
+        powerlaw is tagged as a diagonal spectrum; this guards the separable-prior check
+        against reading `.ndim` off the vmapped ORF callable.
+        """
+        psrs = _pulsars()
+        gp = self._gp(psrs, ds.getspan(psrs))
+
+        assert ds.powerlaw.fourier_covariance == 'diagonal'
+        assert not hasattr(gp, 'separable_prior')
 
     def test_matches_manual_phi(self):
         """Phi equals kron(Gamma(alpha), diag(S)) built by hand at the same alpha."""

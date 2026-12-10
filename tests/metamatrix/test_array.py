@@ -179,14 +179,77 @@ def test_clogL_new_features(psrs, build):
 
 
 # ============================================================================
+# Decentering + ExtSignals — parity at equal coefficients, not at equal xi.
+#
+# The matrix closure whitens about A^-1 F^T N^-1 y; the metamath transport
+# whitens about A^-1 F^T N^-1 (y - Fext ccw), the conditional mode given the
+# ExtSignal. Both are exact charts of one density over the coefficients c,
+# so the same xi lands on a different c. The routes are compared where they
+# reach the same c.
+# ============================================================================
+
+DECENTER_EXTSIGNAL_ROWS = [
+    pytest.param(R.decenter_extsignal_cw,            id="decenter+extsignal_cw"),
+    pytest.param(R.decenter_extsignal_cw_global_hd,  id="decenter+extsignal_cw+global_hd"),
+]
+
+
+def _coefficient_keys(model):
+    """Per pulsar, the (key, width) pairs of its sampled coefficient blocks."""
+    index = model.vsm.index
+    rows = index if isinstance(index, list) else [{k: s} for k, s in index.items()]
+    return [[(k, s.stop - s.start) for k, s in row.items()] for row in rows]
+
+
+def _with_xi(model, params, xi):
+    out = dict(params)
+    for row, keys in zip(xi, _coefficient_keys(model)):
+        start = 0
+        for key, width in keys:
+            out[key] = row[start:start + width]
+            start += width
+    return out
+
+
+@pytest.mark.parametrize("build", DECENTER_EXTSIGNAL_ROWS)
+def test_clogL_decenter_extsignal_equal_coefficients(psrs, build):
+    r, p0 = _fill_clogL_p0(build, psrs)
+    ref, new = r["matrix"], r["mh_native"]
+    name = build.__name__
+    lo = ref.clogL(p0)
+
+    # the legacy likelihood on metamath kernels keeps the closure's origin
+    assert_params_equal(r["mh_patched"].clogL, ref.clogL, name=f"{name}[mh_patched]")
+    _compare_clogL(lo, r["mh_patched"].clogL(p0), name=f"{name}[mh_patched]")
+
+    # c is affine in xi; solve for the xi that puts mh_native on the matrix c
+    assert_params_equal(new.clogL, ref.clogL, name=f"{name}[mh_native]")
+    xi = jax.numpy.array([jax.numpy.concatenate([jax.numpy.asarray(p0[k]) for k, _ in keys])
+                          for keys in _coefficient_keys(new)])
+
+    def coefficients(x):
+        return new.clogL(_with_xi(new, p0, x))[1]
+
+    dc_dxi = jax.jacfwd(coefficients)(xi)                  # (npsr, k, npsr, k)
+    shift = jax.numpy.stack([
+        jax.numpy.linalg.solve(dc_dxi[i, :, i, :], lo[1][i] - coefficients(xi)[i])
+        for i in range(len(psrs))])
+    # the two origins must really differ, or this test compares nothing new
+    assert float(jax.numpy.max(jax.numpy.abs(shift))) > 1e-3
+
+    _compare_clogL(lo, new.clogL(_with_xi(new, p0, xi + shift)), name=f"{name}[mh_native]")
+
+
+# ============================================================================
 # HD global GP: Kronecker Phi (signals.makeglobalgp_fourier) and the
 # sampled-coefficient prior (metamath.CompoundGP._build_mixed_logprior).
 #
 # For a constant scalar ORF Gamma and spectrum S, Phi = Gamma (x) S (pulsar-major,
-# mode-inner) and Phi^-1 = Gamma^-1 (x) S^-1. makeglobalgp_fourier builds both as
-# Kronecker products and exposes the factors as gp.Phi_inv_kron; _build_mixed_logprior
-# uses them (else gp.Phi_inv, else a dense solve of Phi), so the decentered clogL never
-# forms or factorizes a (npsr m) x (npsr m) matrix. Gradients through JAX's CPU Cholesky
+# mode-inner) and Phi^-1 = Gamma^-1 (x) S^-1; makeglobalgp_fourier builds both as one
+# Kronecker product each. _build_mixed_logprior evaluates the HD prior from
+# gp.separable_prior (Cholesky factor of Gamma), else from the analytic inverse
+# (gp.Phi_inv / gp.Phi.inv), else by one dense LU of Phi; the three must agree, and the
+# separable path never factorizes an (npsr m) x (npsr m) matrix. Gradients through JAX's CPU Cholesky
 # are only reproducible with OMP_NUM_THREADS=1 when two OpenMP runtimes are loaded
 # (e.g. torch + conda).
 # ============================================================================
@@ -227,25 +290,15 @@ def test_hd_phi_is_kronecker(psrs, hd_span, hd_params):
     np.testing.assert_allclose(float(logdet), np.linalg.slogdet(expected)[1], rtol=1e-12)
 
 
-def test_hd_kron_factors_match_phi_inv(psrs, hd_span, hd_params):
-    gp = ds.makeglobalgp_fourier(psrs, ds.powerlaw, ds.hd_orf, components=N_GW, T=hd_span, name="gw")
-    assert gp.Phi_inv_kron is not None
-    orf_inv, spectrum_inv = gp.Phi_inv_kron
-    S_inv, logdet = spectrum_inv(hd_params)
-    Phi_inv, logdet_ref = gp.Phi_inv(hd_params)
-    np.testing.assert_allclose(np.kron(np.asarray(orf_inv), np.diag(np.asarray(S_inv))), np.asarray(Phi_inv),
-                               rtol=1e-12, atol=0)
-    np.testing.assert_allclose(float(logdet), float(logdet_ref), rtol=1e-12)
-
-
 def _decentered_clogL(psrs, hd_span, prior_path):
     """Decentered commongp (intrinsic RN) + HD globalgp clogL with a chosen HD-prior path."""
     with metamatrix_patch():
         gw = ds.makeglobalgp_fourier(psrs, ds.powerlaw, ds.hd_orf, components=N_GW, T=hd_span, name="gw")
-        if prior_path in ("phi_inv", "dense"):
-            gw.Phi_inv_kron = None
+        assert hasattr(gw, "separable_prior")
+        if prior_path in ("analytic_inverse", "dense"):
+            del gw.separable_prior
         if prior_path == "dense":
-            gw.Phi_inv = None
+            gw.Phi_inv, gw.Phi.inv = None, None
         model = ds.ArrayLikelihood(
             [ds.PulsarLikelihood([psr.residuals,
                                   ds.makenoise_measurement(psr, noisedict=psr.noisedict, ecorr=True),
@@ -269,13 +322,13 @@ def clogL_params(psrs, hd_params):
 
 def test_mixed_logprior_paths_agree(psrs, hd_span, clogL_params):
     results = {}
-    for path in ("kron", "phi_inv", "dense"):
+    for path in ("separable", "analytic_inverse", "dense"):
         clogL = _decentered_clogL(psrs, hd_span, path)
         value, grad = jax.jit(jax.value_and_grad(lambda q: clogL(q)[0]))(clogL_params)
         results[path] = (float(value), grad)
 
     ref_value, ref_grad = results["dense"]
-    for path in ("kron", "phi_inv"):
+    for path in ("separable", "analytic_inverse"):
         value, grad = results[path]
         np.testing.assert_allclose(value, ref_value, rtol=1e-12, err_msg=f"{path} value")
         for key in ref_grad:
@@ -284,9 +337,9 @@ def test_mixed_logprior_paths_agree(psrs, hd_span, clogL_params):
                                        err_msg=f"{path} gradient {key}")
 
 
-def test_kron_path_has_no_dense_global_solve(psrs, hd_span, clogL_params):
+def test_separable_path_has_no_dense_global_solve(psrs, hd_span, clogL_params):
     size = len(psrs) * 2 * N_GW
-    clogL = _decentered_clogL(psrs, hd_span, "kron")          # build outside the trace
+    clogL = _decentered_clogL(psrs, hd_span, "separable")     # build outside the trace
     jaxpr = jax.make_jaxpr(lambda q: clogL(q)[0])(clogL_params).jaxpr
 
     def dense_solves(jaxpr):

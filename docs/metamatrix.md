@@ -1,75 +1,251 @@
-# Metamatrix: graph-based kernels
+# Metamatrix: graph-based kernels (user guide)
 
-*Status of the `metamatrix-meyers` branch. Audience: Discovery developers.*
+This page is for **users** of Discovery who build and sample timing-array
+models. For internals (graph DSL, house rules, parity suite, porting guidance)
+see the [Metamatrix developer guide](metamatrix_dev).
 
-Source links below point at the `metamatrix-meyers` branch on GitHub.
+## What metamatrix is
 
-## TL;DR
+A PTA likelihood evaluates quantities like
 
-`matrix.py` enumerated the Woodbury kernel `Σ = N + FPFᵀ` as a combinatorial
-family of hand-written const/var classes. **Metamatrix** replaces that with a
-small graph DSL: kernels are expressed once, symbolically, and graph *folding*
-specialises constant vs variable inputs at trace time — so the variant explosion
-collapses to one class per concept. Both paths are live behind
-`ds.config(kernels=…)`, and a suite of tests that build each model both ways and
-compare the results certifies the graph path reproduces `matrix.py` to machine
-precision — the prerequisite for eventually deprecating `matrix.py`.
+$$
+\log L(\theta) = -\tfrac12\, y^\top \Sigma(\theta)^{-1} y - \tfrac12\log\det\Sigma(\theta)
+$$
 
-This builds directly on Michele's original metamatrix design; the work here
-carried it to feature-completeness (Phases 0–4) and added the test scaffolding,
-the runtime switch, and the example/cookbook surface.
+with $\Sigma = N + F\,P\,F^\top$ (white noise $N$, design/basis $F$, GP prior
+$P$). Historically Discovery implemented every fixed/variable combination of
+$N$, $F$, and $P$ as separate classes in `matrix.py`. **Metamatrix** replaces
+that with a small **graph** representation: the same math is written once;
+constant pieces fold away at construction time and parameter-dependent pieces
+stay live.
 
-## Motivation
+You almost never touch the graph layer directly. User-facing factories
+(`makegp_*`, `makenoise_measurement`, recipes, likelihoods) build models the
+same way as before. The graph path (**metamath**) is opt-in; the default
+backend remains the legacy closure path (**matrix**).
 
-For `Σ = N + FPFᵀ`, each of `N`, `F`, `P` is independently fixed-at-trace-time
-("constant") or parameter-dependent ("variable"). `matrix.py` enumerates the
-combinations by hand:
+## Defaults and the kernel switch
 
-- **Woodbury:** [`WoodburyKernel_novar`, `_varP`, `_varN`, `_varNP`, `_varFP`,
-  `VectorWoodburyKernel_varP`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/matrix.py)
-  — six classes.
-- **NoiseMatrix:** `NoiseMatrix1D_{novar,var}`, `NoiseMatrix2D_{novar,var}`,
-  `NoiseMatrixSM_{novar,var}`, `VectorNoiseMatrix{1D,2D}_var` plus the
-  `…12D_var` ndim-dispatchers.
+At import time Discovery selects the legacy closure backend:
 
-Adding a feature meant touching 4–6 sibling classes. The graph rewrite expresses
-the math symbolically and lets folding handle const-vs-var, eliminating the
-combinatorial surface. See
-[`dev_architecture/metamatrix/metamatrix_architecture.md`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/dev_architecture/metamatrix/metamatrix_architecture.md)
-for the design rationale and the house rules for writing graph code.
+```python
+import discovery as ds
+assert ds.config() == "matrix"   # default
+```
 
-## Architecture / module map
+To use the graph path, select it **before** constructing models:
 
-| Module | Role |
+```python
+ds.config(kernels="metamath")
+# build models *after* this call
+```
+
+To force the legacy path explicitly (or roll back after selecting metamath):
+
+```python
+ds.config(kernels="matrix")
+```
+
+Notes:
+
+- `ds.config(kernels=...)` rebinds `ds.PulsarLikelihood`, `ds.GlobalLikelihood`
+  and `ds.ArrayLikelihood` and switches the kernels that the signal factories
+  build. Class objects already imported into user code are not rebound, so
+  call it before constructing models.
+- This is independent of `discovery.utils.config(backend=...)` (numpy vs JAX
+  numerics).
+- Both backends remain available so you can compare results. The long-term
+  plan is a single backend (see the
+  [deletion checklist](design/metamatrix/deletion_checklist)).
+
+## Building models (unchanged surface)
+
+Typical single-pulsar and array construction is unchanged:
+
+```python
+import discovery as ds
+import discovery.recipes as R
+
+# Recipe zoo (same objects the tests and cookbook exercise)
+pl = R.full_rn(psr)                       # PulsarLikelihood
+al = R.intrinsic_rn_plus_global_hd(psrs)  # ArrayLikelihood
+
+logL = al.logL
+print(float(logL(params)))
+```
+
+Or hand-assembled:
+
+```python
+noise = ds.makenoise_measurement(psr, noisedict)
+rn = ds.makegp_fourier(psr, ds.powerlaw, nmodes, T=T)
+pl = ds.PulsarLikelihood([psr.residuals, noise, rn])
+```
+
+The factories in `signals` and `measurement_noise` are backend-agnostic: they
+build kernels through an internal kernel factory, so the same recipe builds
+matrix or metamath objects depending on `ds.config()`.
+
+See also:
+
+- [Model cookbook](tutorials/cookbook_models) — runnable gallery of tested models
+- [CW ExtSignal tutorial](tutorials/cw_extsignal_example)
+- [Single-precision tutorial](advanced/single_precision)
+- [Model summary guide](guide/model_summary)
+
+## Likelihood frontends
+
+### Marginal likelihood: `logL`
+
+Integrates GP coefficients analytically (Woodbury). Use this for standard PTA
+noise analysis (red noise, DM, HD common process, …).
+
+```python
+logL = al.logL
+value = logL(params)          # scalar
+names = logL.params           # parameter names this callable reads
+```
+
+### Coefficient likelihood: `clogL`
+
+Takes the GP coefficients as parameters alongside the hyperparameters. Needed
+for decentered parameterizations, continuous-wave ExtSignals, and any analysis
+that keeps coefficients as free parameters.
+
+```python
+clogL = al.clogL
+value = clogL({**hyperparams, **coeff_params})
+```
+
+Coefficient parameters are named `{psr}_{signal}_coefficients(N)`; they appear
+in `clogL.params`.
+
+#### Choosing the algebra: `clogl_form`
+
+The metamath `ArrayLikelihood` can evaluate `clogL` in two algebraically equal
+forms, selected with `clogl_form=`:
+
+```python
+ds.config(kernels="metamath")
+
+al = ds.ArrayLikelihood(psls, commongp=commongp, clogl_form="auto")  # default
+al.clogl_form_resolved   # "cross" or "residual"
+```
+
+| Value | Behaviour |
 |---|---|
-| [`metamatrix.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/metamatrix.py) | The graph DSL: leaves, nodes, `@graph`, folding/pruning, and `func()` which materialises a graph into a callable. `func()` is called **once**, at the likelihood boundary. |
-| [`metamath.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/metamath.py) | The kernel/GP layer built on the DSL: `NoiseMatrix{,1D,2D,SM}`, `WoodburyKernel`, `GlobalWoodburyKernel`, `VectorWoodburyKernel`, `CompoundGP`, `CompoundDelay`. Methods return graphs; they never call `func()` or materialise internally. |
-| [`utils.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/utils.py) | Path-neutral substrate: numerical backend config (`config(backend=…)`, the `jnp`/`jsp`/precision/factorisation globals, `cgsolve`, `make_logdet_estimator`) **and** the GP/Kernel marker types (`Kernel`, `GP`, `ConstantGP`, `VariableGP`, `GlobalVariableGP`, `ExtSignal`) + the indexed Sherman–Morrison helpers. Imported by both paths. |
-| [`_kernels.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/_kernels.py) | The kernel-constructor **factory**. `signals.py` builds kernels by name through it; `set_mode()` (driven by `ds.config`) selects matrix vs metamath classes. |
-| [`_kernel_switch.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/_kernel_switch.py) | Used only by the tests: temporarily replaces the `matrix.*` kernel names with their metamath equivalents, so the *legacy* likelihood code can be run on the *new* kernels without editing it. It reads its name→class map from `_kernels`, so the two can never disagree. |
-| [`signals.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/signals.py) / [`measurement_noise.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/measurement_noise.py) | Model builders (`makegp_*`, `makecommongp_*`, `makeglobalgp_*`, `makedelay`, …). Build kernels through the factory + markers, so they are backend-agnostic. |
-| [`likelihood.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/likelihood.py) | The original closure-based likelihoods built on `matrix.py`. Kept as the reference implementation we compare the new path against; removed once `matrix.py` is deprecated. |
-| [`likelihood_metamath.py`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/likelihood_metamath.py) | Metamath-native likelihoods (`PulsarLikelihood`, `GlobalLikelihood`, `ArrayLikelihood`), composing metamath kernels directly. Replaces `likelihood.py` once `matrix.py` is deprecated. |
-| [`recipes/`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/src/discovery/recipes/__init__.py) | Importable "model zoo" — the exact models the comparison tests exercise and the [cookbook](tutorials/cookbook_models) renders. |
+| `"cross"` | Forms $F^\top N^{-1} F$ and $F^\top N^{-1} y$ per pulsar (plus the ExtSignal cross-terms), then a quadratic in the coefficients. |
+| `"residual"` | Forms the residual $r_i = y_i - F_i c_i - \sum_e F_{\mathrm{ext},e,i}\, c_{\mathrm{ext},e,i}$ and applies one $N_i^{-1}$ solve to it. |
+| `"auto"` | `"residual"` if any pulsar's kernel solve (`psl.N`) has free parameters, `"cross"` otherwise. |
 
-## Kernel routes and the `config` switch
+Any other value raises `ValueError` at construction. `likelihood.py` (the
+`matrix` path) has no `clogl_form` argument.
 
-`ds.config(kernels='matrix'|'metamath')` selects the kernel subsystem (distinct
-from `utils.config(backend='numpy'|'jax')`, which selects the numerical backend).
-It does two things: sets the `_kernels` factory mode, and rebinds the top-level
-`PulsarLikelihood`/`GlobalLikelihood`/`ArrayLikelihood` to the matrix or metamath
-implementation. Call it **before** building a model.
+With constant per-pulsar kernels the cross-form products fold at construction,
+and each evaluation works in coefficient space only. With free parameters in
+a pulsar's kernel (EFAC, EQUAD, ECORR, …) nothing folds: the cross form then
+pushes the $(n_{\rm toa} \times k)$ bases through the noise solve at every
+evaluation, where the residual form solves for one vector per pulsar.
 
-`signals.py` never names a kernel implementation — it calls
-`kernels.NoiseMatrix1D_var(…)` etc., and the factory resolves the name per mode
-(metamath classes from a canonical map, else fall through to `matrix.*`). This
-replaced the persistent `matrix.*` monkeypatch that the production metamath path
-formerly relied on.
+The two forms return the same value. `tests/metamatrix/test_residual_clogl.py`
+compares them to `rtol=1e-10` with a `globalgp`, `means`, one and two
+ExtSignals, a `transform`, `decenter=True` and free white noise, and checks
+the residual form against an explicit diagonal $N(\theta)$ with free
+EFAC/EQUAD.
 
-The comparison tests build **every model three ways** and check the results
-match:
+#### Separable Fourier prior for a global GP
 
-| How the model is built | What it isolates |
+A global GP with one ORF and a diagonal Fourier spectrum has the coefficient
+covariance $\Gamma \otimes \mathrm{diag}(\phi)$ ($\Gamma$ the constant ORF
+matrix, $\phi(\theta)$ the spectrum). `makeglobalgp_fourier` records that
+structure on the GP as `gp.separable_prior`, and on the metamath path
+`ArrayLikelihood.clogL` then evaluates the coefficient prior from the Cholesky
+factor of $\Gamma$, computed once, without building or factorizing the dense
+$(n_{\rm psr} k \times n_{\rm psr} k)$ matrix. The value of `clogL` is
+unchanged, and nothing has to be switched on.
+
+The structure is recorded when all of these hold:
+
+- one prior and one ORF are passed (not lists of several);
+- the PSD is tagged as returning one independent variance per Fourier
+  coefficient. Tagged are `powerlaw`, `brokenpowerlaw`, `freespectrum`, the
+  spectra returned by `makepowerlaw_crn`, `make_powerlaw_brokencrn`,
+  `make_brokenpowerlaw_brokencrn` and `makefreespectrum_crn`, and a
+  `make_combined_crn` of two tagged spectra. `powerlaw_cutoff` is not. A
+  custom PSD opts in with
+  `discovery.structured.diagonal_fourier_covariance(psd)`;
+- the ORF matrix is symmetric positive definite.
+
+Otherwise `separable_prior` is not set and `clogL` evaluates the prior from
+the dense matrix. `clogL` is the only consumer; the marginal `logL` does not
+read `separable_prior`.
+
+### Conditional distributions
+
+```python
+mu, cf = pl.conditional(params)                # mean and Cholesky factor
+key, coeffs = pl.sample_conditional(key, params)
+```
+
+## Decentering
+
+`ArrayLikelihood(..., decenter=True)` samples the `commongp` (and `globalgp`)
+coefficients of `clogL` in a whitened frame. The whitening transform is built
+inside the likelihood from each pulsar's noise and basis, which it assumes are
+constant. With a `globalgp` it conditions on the diagonal of the global prior
+only (the uncorrelated, CURN part); the full prior stays in the likelihood.
+
+The recipes `decenter_intrinsic_rn` and `decenter_intrinsic_rn_global_hd` in
+`discovery.recipes` are built this way.
+
+## Single precision (float32) and reference+delta
+
+GPUs prefer `float32`, but PTA log-likelihoods subtract large numbers. Discovery
+offers opt-in mitigations on the metamath path that leave the default `float64`
+path unchanged:
+
+1. **Final combine in float64** — expensive work can run in float32; the scalar
+   assembly of quadratic and log-det pieces is promoted.
+2. **Reference + delta** — freeze GP prior covariances at a reference and evaluate
+   $\ln L = \ln L_{\mathrm{ref}} + \Delta\ln L$ so float32 only holds an $O(1)$
+   increment:
+
+   ```python
+   al = ds.ArrayLikelihood(..., reference=params_ref)
+   ```
+
+   `reference=` applies to the marginal `logL`: to the `commongp` level, and to
+   a dense `globalgp` level on the fused (HD) path. `clogL` does not consult
+   it.
+
+3. **Timing-model projection** — `makegp_timing(..., project=True)` uses an exact
+   flat-prior projection instead of a huge-variance improper prior (float32-safe).
+
+Details and numbers: [Single-precision tutorial](advanced/single_precision).
+Design notes (ADRs, research math): [design/single_precision](design/single_precision/README).
+
+## Inspecting models
+
+```python
+print(pl.summary())    # table of signals, bases and parameters
+print(pl.tree())       # kernel tree
+```
+
+See the [Model summary guide](guide/model_summary).
+
+## Recipes and tests as documentation
+
+`discovery.recipes` is the importable model zoo used by:
+
+- the [cookbook](tutorials/cookbook_models),
+- the `tests/metamatrix/` parity tests (matrix vs metamath).
+
+The parity tests build each recipe on both backends and compare `logL`,
+`conditional`, `clogL`, `sample` and `sample_conditional`.
+
+## Known limitations (user-facing)
+
+| Topic | Status |
 |---|---|
 | original likelihood + `matrix.py` kernels | the reference result |
 | original likelihood + metamath kernels (swapped in via the test-only monkeypatch) | that the new *kernels* alone reproduce the reference, independent of the likelihood rewrite |
@@ -156,6 +332,18 @@ and the checked models are the same objects.
 A real-scale check (5 pulsars, CW + HD global + decentered common RN) agrees
 between the two kernel paths to ~1e-9 relative.
 
+**Decentering with an ExtSignal is compared at equal coefficients.** With
+`decenter=True` and `extsignals=[...]` the two paths use different whitened
+coordinates: the `matrix.py` closure whitens about `A⁻¹FᵀN⁻¹y`, the metamath
+transport about `A⁻¹FᵀN⁻¹(y − F_ext c_ext)`, the conditional mode given the
+ExtSignal. Both are exact charts of the same density over the coefficients `c`,
+so `logL` agrees, but `clogL` at the same whitened `xi` does not; the tests
+compare `clogL` where both paths reach the same `c`
+(`test_clogL_decenter_extsignal_equal_coefficients`). The real-scale `clogL`
+figure above predates the transport and was taken at equal `xi`. Whitened
+samples from one path cannot be replayed on the other; `c` and the
+hyperparameters can.
+
 ### Not yet cross-checked
 
 - **`cglogL`** — the conjugate-gradient log-likelihood for very large arrays
@@ -171,6 +359,150 @@ between the two kernel paths to ~1e-9 relative.
   benchmark below, but broader GPU coverage of the comparison suite is still pending.
 - **Samplers.** The numpyro samplers ride on `logL`/`clogL` (which are checked),
   but no end-to-end sampling comparison has been run.
+
+## Decentering and transport
+
+On the metamath path, `ArrayLikelihood(decenter=True)` builds a
+`discovery.transport.ArrayTransport`: a free-standing reparameterization object
+that `clogL` applies to the sampled GP coefficients before any user `transform`.
+The same kind of object can be built by hand and passed as `transport=`.
+`likelihood.py` (the `matrix` path) keeps its in-likelihood decentering closure
+and has no `transport=` argument.
+
+Per pulsar, a transport stacks the bases of its blocks into $W$, freezes a
+reference noise $N_0$ and a reference residual $r_0$, and reads a conditioner
+precision $p(\theta)$ from the GP priors:
+
+$$
+\begin{aligned}
+G_0 &= W^\top N_0^{-1} W, \qquad b_0 = W^\top N_0^{-1} r_0 \quad\text{(baked once)},\\
+A(\theta) &= G_0 + \mathrm{diag}\,p(\theta) = L L^\top,\\
+q &= \mu + L^{-\top}\xi, \qquad \mu = A^{-1} b_0, \qquad
+\log\left|\frac{\partial q}{\partial \xi}\right| = -\sum_i \log L_{ii}.
+\end{aligned}
+$$
+
+The sampler sees the whitened $\xi$; the likelihood and the prior see the
+coefficients $q$. $\mu$ is a translation and never enters the Jacobian. For any
+positive-definite $A$ the map is a bijection with a tracked Jacobian, so the
+transformed density is exact however well $A$ approximates the posterior
+precision; only the conditioning of the sampled space depends on it.
+
+### `decenter=True`
+
+```python
+ds.config(kernels="metamath")
+
+al = ds.ArrayLikelihood(
+    psls,
+    commongp=commongp,
+    globalgp=globalgp,      # optional
+    extsignals=extsignals,  # optional
+    decenter=True,
+)
+```
+
+- A `commongp` is required, and `decenter=True` cannot be combined with
+  `transport=`; both raise `ValueError` at construction.
+- The transport has one block per `commongp` (exact diagonal prior precision),
+  plus, when a `globalgp` is present, a block conditioned on the reciprocal of
+  the diagonal of its $\Phi$ (the uncorrelated, CURN part). The exact dense
+  prior of the `globalgp` stays in the likelihood.
+- Each pulsar's own kernel `psl.N` is frozen as the reference noise, with no
+  parameters supplied. If that kernel has free parameters (for example a free
+  EFAC), building `clogL` raises a `ValueError` naming them; build the
+  transport explicitly instead (below).
+- With `extsignals=`, those signals are subtracted from the reference
+  residual, so $\mu$ is the conditional mode given the ExtSignal and follows
+  its parameters. The Jacobian does not depend on them.
+
+`decenter=True` builds this transport with
+`discovery.transport.decenter(psls, commongp, globalgp, extsignals)` when
+`clogL` is first built. Call that function yourself to inspect the transport
+(`.diagnostics()`, `.validate(params)`) or to pass it on as `transport=`.
+
+The recipes `decenter_intrinsic_rn`, `decenter_intrinsic_rn_global_hd`,
+`decenter_extsignal_cw` and `decenter_extsignal_cw_global_hd` in
+`discovery.recipes` are built this way.
+
+### Explicit transport
+
+With free white noise in `psls`, use a parameter-free reference $N_0 = \mathrm{diag}(\sigma_{\rm TOA}^2)$:
+
+```python
+from discovery import transport as tr
+
+per_psr = []
+for i, psr in enumerate(psrs):
+    per_psr.append(tr.Transport(
+        [tr.gp_block(commongp, psr_slot=i)],
+        reference_noise=tr.reference_noise(psr),
+        reference_residual=psr.residuals,
+    ))
+
+al = ds.ArrayLikelihood(psls, commongp=commongp,
+                        transport=tr.ArrayTransport(per_psr))
+```
+
+| API | Role |
+|---|---|
+| `tr.gp_block(gp, psr_slot=None)` | Block for a GP with a diagonal prior; conditioner precision is the exact $1/\Phi$. `psr_slot=i` selects one pulsar of a `commongp`. |
+| `tr.globalgp_curn_block(globalgp, psr_slot, npsr)` | Per-pulsar block for a dense global GP, conditioned on the reciprocal of the diagonal of $\Phi$. |
+| `tr.reference_noise(psr)` | $N_0 = \mathrm{diag}(\mathtt{toaerrs}^2)$: EFAC 1, no EQUAD/ECORR, no parameters. |
+| `tr.reference_noise_frozen(kernel, params0, description=None)` | Freeze a metamath kernel's solve at `params0` (e.g. a noisedict), which must pin every parameter of the kernel. |
+| `tr.Transport(blocks, *, reference_noise, reference_residual=None, origin="conditional_mode", origin_extsignals=None, psr_slot=None)` | One pulsar's map. `apply(params, xi)` returns `(q, ldJ)`; also `params`, `index`, `dimension`, `split(q)`, `validate(params)`, `diagnostics(params=None, noise_solve=None)`, `as_reparam()`. |
+| `tr.ArrayTransport(transports)` | The per-pulsar transports as one reparam on `(npsr, k)` coefficients. Requires equal dimension, a common `origin`, and either no ExtSignal origins or the same ones on every pulsar (each built with `psr_slot=i`). |
+
+`origin="zero"` whitens about zero (the prior mean) instead of the conditional
+mode: it needs no `reference_residual` and does not accept `origin_extsignals`.
+
+A caller-built transport is used as given. The likelihood's `extsignals` are
+not added to its origin (pass `origin_extsignals=` yourself), and its baked
+reference residual does not follow a later change of the pulsars' residuals:
+the density stays exact, but the transport remains centered on the old data
+until it is rebuilt. Its per-pulsar coefficient keys must match the
+likelihood's, in order; a mismatch raises `ValueError` when `clogL` is built.
+
+Failure semantics:
+
+- Construction raises: outside the metamath path (`NotImplementedError` from
+  `Transport`, `TypeError` from `reference_noise_frozen`), on inconsistent
+  shapes or keys, on zero or non-finite basis columns, on a
+  parameter-dependent basis, on a reference that leaves kernel parameters
+  unpinned, and on a baked Gram matrix $G_0$ that is materially indefinite.
+- `validate(params)` checks eagerly that every conditioner precision is finite
+  and non-negative and that $A$ is positive definite, and returns the
+  diagnostics.
+- `apply` runs under JAX and propagates NaN. No floor or ridge is applied to a
+  precision anywhere.
+
+### Baked constants are float64
+
+$G_0$, $b_0$, the ExtSignal products $W^\top N_0^{-1} F_{\rm ext}$ and the
+conditioner precisions are computed in `utils.bake_dtype()`: float64 whenever
+x64 is enabled, independent of `utils.config(working=float32)`. A float32
+solve through a pulsar's kernel can leave $G_0$ indefinite, after which
+$G_0 + \mathrm{diag}\,p$ fails to factorize for legal hyperparameters.
+Boundary code can request the same for any graph with
+`metamatrix.func(graph, working=jnp.float64)`.
+
+### Transport internals
+
+`transport.py` is a boundary module like `likelihood_metamath.py`: it may call
+`metamatrix.func` at construction to bake constants, and it enters the `clogL`
+graph only through the reparam contract `rp(params, c) -> (c_out, ldJ)` with
+`rp.params` (`as_reparam()`). Kernel methods in `metamath.py` stay graph-pure.
+
+- `ArrayLikelihood.clogL` puts the transport first in the reparam list, ahead
+  of `transform=`; Jacobians compose.
+- `ArrayTransport` evaluates a GP prior once for all pulsars when a block
+  position reads rows `0..npsr-1` of the same prior; otherwise it stacks the
+  per-pulsar precisions.
+- The factorization of $A$ calls `cho_factor` directly rather than the
+  `utils.config(factor=...)` alias, so that setting cannot change the map.
+- Tests: `tests/metamatrix/test_transport.py` (parity with the former decentering
+  closure, Jacobian, error paths, float64 bake) and
+  `tests/metamatrix/test_transport_structure.py`.
 
 ## Single precision (float32) on GPU
 
@@ -224,6 +556,52 @@ and routing reference+delta for the single-level (CURN/IRN) `vectorwoodbury` pat
 [`dev_architecture/single_precision/`](https://github.com/meyers-academic/discovery/blob/metamatrix-meyers/dev_architecture/single_precision/)
 (README, research notes, and ADRs 0001–0004).
 
+## Separable Fourier prior for a global GP
+
+A global GP with one ORF and a diagonal Fourier spectrum has the coefficient
+covariance $\Gamma \otimes \mathrm{diag}(\phi)$ ($\Gamma$ the constant ORF
+matrix, $\phi(\theta)$ the spectrum). `makeglobalgp_fourier` records that
+structure on the GP as `gp.separable_prior`, and on the metamath path
+`ArrayLikelihood.clogL` then evaluates the coefficient prior from the Cholesky
+factor of $\Gamma$, computed once, without building or factorizing the dense
+$(n_{\rm psr} k \times n_{\rm psr} k)$ matrix. The value of `clogL` is
+unchanged, and nothing has to be switched on.
+
+The structure is recorded when all of these hold:
+
+- one prior and one ORF are passed (not lists of several);
+- the PSD is tagged as returning one independent variance per Fourier
+  coefficient. Tagged are `powerlaw`, `brokenpowerlaw`, `freespectrum`, the
+  spectra returned by `makepowerlaw_crn`, `make_powerlaw_brokencrn`,
+  `make_brokenpowerlaw_brokencrn` and `makefreespectrum_crn`, and a
+  `make_combined_crn` of two tagged spectra. `powerlaw_cutoff` is not. A
+  custom PSD opts in with
+  `discovery.structured.diagonal_fourier_covariance(psd)`;
+- the ORF matrix is symmetric positive definite.
+
+Otherwise `separable_prior` is not set and the prior is evaluated from the
+dense matrix or its analytic inverse (below). `clogL` is the only consumer;
+the marginal `logL` does not read `separable_prior`.
+
+### Separable prior internals
+
+- `discovery.structured.SeparableFourierPrior` holds `orf_cholesky`,
+  `orf_logdet` and the `spectrum(params)` callable.
+  `SeparableFourierPrior.build(orf, spectrum)` raises
+  `numpy.linalg.LinAlgError` unless `orf` is symmetric positive definite;
+  `makeglobalgp_fourier` catches that and attaches nothing.
+- `structured.separable_contrib(c, phi, orf_cholesky, orf_logdet)` is the
+  log-density of the `(npsr, k)` coefficients.
+- `metamath.CompoundGP._build_mixed_logprior` picks, per dense GP: the
+  separable node if `gp.separable_prior` is set; else, when the GP carries an
+  analytic `(inverse, logabsdet)` (`gp.Phi_inv` or `gp.Phi.inv`),
+  `inverse_coefficient_logprior`, which does not factorize $\Phi$; else
+  `dense_coefficient_logprior` (one LU factorization).
+- Tests: `tests/metamatrix/test_structured_prior.py` (separable against the
+  dense log-prior, factory attachment rules, node selection, the LU and
+  analytic-inverse priors against the dense reference, `clogL` with and
+  without the tag).
+
 ## Status and remaining work
 
 - **The metamath path is feature-complete.** Shared substrate extracted,
@@ -245,3 +623,35 @@ The step-by-step plan and the conditions for each step are in
 - [Model cookbook](tutorials/cookbook_models) — runnable gallery of every tested model.
 - [API reference](api/index) — `[source]` links to each function/class.
 - `dev_architecture/metamatrix/` — design notes, exit plan, coverage audit.
+| Dual backends | Both `matrix` and `metamath` selectable; default `matrix`. Metamath is opt-in via `ds.config(kernels="metamath")`. |
+| `cglogL` | Not covered by the parity tests. It needs the optional `jaxopt` and `matfree` packages, which are not declared dependencies, and on the metamath path it does not support a `globalgp`. Do not rely on it. |
+| `globalgp` without `commongp` | `ArrayLikelihood` raises `NotImplementedError`. |
+| `reference=`, `clogl_form=` | Arguments of the metamath `ArrayLikelihood` only; `likelihood.py` has neither. |
+
+## Quick reference
+
+```python
+import discovery as ds
+
+ds.config()                          # 'matrix'
+ds.config(kernels='matrix')          # legacy path (default)
+ds.config(kernels='metamath')        # graph path (opt-in)
+
+al = ds.ArrayLikelihood(
+    psls,
+    commongp=commongp,
+    globalgp=globalgp,
+    transform=None,
+    decenter=False,
+    extsignals=None,
+    reference=None,                  # metamath only: float32 ref+delta
+    clogl_form="auto",               # metamath only: "auto" | "cross" | "residual"
+)
+
+al.logL / al.clogL / al.conditional
+al.clogl_form_resolved               # metamath only
+pl.summary()
+```
+
+For architecture, parity design, graph house rules, and how to extend metamath,
+continue with the [Metamatrix developer guide](metamatrix_dev).

@@ -82,6 +82,23 @@ def get_mode():
     return _mode
 
 
+def require_metamath(feature):
+    """Raise unless the metamath kernel path is active."""
+    if _mode != "metamath":
+        raise NotImplementedError(
+            f"{feature} requires the metamath kernel path; call "
+            "discovery.config(kernels='metamath') before building the model.")
+
+
+def likelihood():
+    """The likelihood module for the active mode, looked up at call time."""
+    if _mode == "metamath":
+        from . import likelihood_metamath
+        return likelihood_metamath
+    from . import likelihood
+    return likelihood
+
+
 # ---------------------------------------------------------------------------
 # Collapsed constructors
 # ---------------------------------------------------------------------------

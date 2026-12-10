@@ -19,6 +19,7 @@ import jax.scipy as jsp
 
 from . import signals
 from . import metamatrix as mm
+from .structured import separable_contrib
 from .utils import (
     Kernel,
     make_uind,
@@ -838,6 +839,7 @@ def vectorgpcomponent(g, ys, Nsolves, Fs, prior, coeffs, means, ext_coeffs, ext_
     data_term = -0.5 * ytNmy + cNmFty - 0.5 * quad_c - 0.5 * ldN
 
     logp = data_term + logpr + ldL
+    folded = []                        # (ccw, NmFcws) of the ExtSignals added so far
     for ccw, Fcw_list in zip(ext_coeffs, ext_Fs):
         NmFcws = [Nsolve(Fcw_i) for Nsolve, Fcw_i in zip(Nsolves, Fcw_list)]
         FcwNmy    = g.array([g.dot(NmFcw[0], y) for NmFcw, y in zip(NmFcws, ys)])
@@ -851,6 +853,43 @@ def vectorgpcomponent(g, ys, Nsolves, Fs, prior, coeffs, means, ext_coeffs, ext_
         cwself = g.node(lambda x_, A_: jnp.einsum('ij,ijk,ik->', x_, A_, x_),
                         [ccw, FcwtNmFcw], description='ccw.T @ FcwtNmFcw @ ccw')
         logp = logp + cwdata - cross - 0.5 * cwself
+
+        for ccw_other, NmFcws_other in folded:
+            FcwtNmFother = g.array([g.dot(Fcw_i, NmFother[0])
+                                    for Fcw_i, NmFother in zip(Fcw_list, NmFcws_other)])
+            logp = logp - g.node(lambda x_, A_, o_: jnp.einsum('ij,ijk,ik->', x_, A_, o_),
+                                 [ccw, FcwtNmFother, ccw_other],
+                                 description='ccw.T @ FcwtNmFother @ ccw_other')
+        folded.append((ccw, NmFcws))
+
+    g.named(logp, 'logp')
+    g.named(g.pair(logp, c), 'staged')
+
+
+@mm.graph
+def vectorresidualcomponent(g, ys, Nsolves, Fs, prior, coeffs, means, ext_coeffs, ext_Fs):
+    """ArrayLikelihood.clogL in residual form: same leaves and named outputs
+    as `vectorgpcomponent`, same value, but no F^T N^-1 F products:
+
+        r_i  = y_i - F_i @ c[i] - sum_e Fext_e,i @ ccw_e[i]
+        logp = sum_i [-0.5 r_i^T N_i^-1 r_i - 0.5 logdet N_i] + prior(c - means) + ldL
+
+    One vector solve per pulsar, so nothing of shape (n_toa, k) goes through
+    N^-1 when the noise has free parameters.
+    """
+    c, ldL = coeffs.split()
+    logpr = prior(c - means)           # means is ConstLeaf(0.0) when absent
+
+    rtNmrs, ldNs = [], []
+    for i, (y, F, Nsolve) in enumerate(zip(ys, Fs, Nsolves)):
+        r = y - F @ c[i]
+        for ccw, Fcw_list in zip(ext_coeffs, ext_Fs):
+            r = r - Fcw_list[i] @ ccw[i]
+        Nmr, lN = Nsolve(r)
+        rtNmrs.append(g.dot(r, Nmr))
+        ldNs.append(lN)
+
+    logp = -0.5 * g.sum_all(rtNmrs) - 0.5 * g.sum_all(ldNs) + logpr + ldL
 
     g.named(logp, 'logp')
     g.named(g.pair(logp, c), 'staged')
@@ -1306,10 +1345,11 @@ class VectorWoodburyKernel(Kernel):
             self.P.make_inv
         )
 
-    def make_kernelproduct_gpcomponent(self, ys, transform=None, extsignals=None):
+    def _coefficientproduct(self, component, ys, transform=None, extsignals=None):
         """ArrayLikelihood.clogL path. Returns a metamatrix graph.
 
-        Composes the GP-coefficient log-likelihood from `vectorgpcomponent`:
+        Composes the GP-coefficient log-likelihood from `component`
+        (`vectorgpcomponent` or `vectorresidualcomponent`):
 
             xi --[reparams]--> c  --(prior on c - means)--  data sees c
 
@@ -1332,7 +1372,7 @@ class VectorWoodburyKernel(Kernel):
         # Prior on c_for_prior: either the uniform-Phi wrap of `P.make_inv` or,
         # for a mixed-Phi compound (commongp + HD globalgp), the per-GP-sum
         # graph supplied by `CompoundGP._build_mixed_logprior`. Both look the
-        # same to `vectorgpcomponent` — a GraphLeaf taking c_for_prior.
+        # same to `component` — a GraphLeaf taking c_for_prior.
         if hasattr(self, 'prior') and self.prior is not None:
             prior_graph = self.prior
         else:
@@ -1364,7 +1404,7 @@ class VectorWoodburyKernel(Kernel):
         ext_coeffs = [es.coeffs for es in (extsignals or [])]
         ext_Fs     = [list(es.Fs) for es in (extsignals or [])]
 
-        graph = vectorgpcomponent(
+        graph = component(
             ys,
             [N.make_solve for N in self.Ns],
             list(self.Fs),
@@ -1375,6 +1415,29 @@ class VectorWoodburyKernel(Kernel):
             ext_Fs,
         )
         return mm.prune_graph(graph, output=('staged' if reparams else 'logp'))
+
+    def make_kernelproduct_gpcomponent(self, ys, transform=None, extsignals=None):
+        """Cross form of the coefficient likelihood (forms F^T N^-1 F)."""
+        return self._coefficientproduct(vectorgpcomponent, ys, transform, extsignals)
+
+    def make_residualproduct(self, ys, transform=None, extsignals=None):
+        """Residual form of the coefficient likelihood (no F^T N^-1 F)."""
+        return self._coefficientproduct(vectorresidualcomponent, ys, transform, extsignals)
+
+
+def dense_coefficient_logprior(c, Phi):
+    """One-factor dense Gaussian log-density (LU + log|diag|)."""
+    cf = jsp.linalg.lu_factor(Phi)
+    flat = c.reshape(-1)
+    solved = jsp.linalg.lu_solve(cf, flat)
+    logabsdet = jnp.sum(jnp.log(jnp.abs(jnp.diag(cf[0]))))
+    return -0.5 * (flat @ solved + logabsdet)
+
+
+def inverse_coefficient_logprior(c, inverse, logabsdet):
+    """Gaussian log-density from an analytic ``(Phi^{-1}, log|Phi|)`` pair."""
+    flat = c.reshape(-1)
+    return -0.5 * (flat @ inverse @ flat + logabsdet)
 
 
 class CompoundGP:
@@ -1456,13 +1519,11 @@ class CompoundGP:
           - dense Phi (NoiseMatrix2D, e.g. HD globalgp):
               `-0.5 c_flat^T Phi^-1 c_flat - 0.5 logdet(Phi)`,
             where c_flat is c_g.reshape(-1) (row-major: per-pulsar order
-            matches gp.index slice ordering). In order of preference:
-              - `gp.Phi_inv_kron = (Gamma^-1, params -> (S^-1, log|Phi|))` for
-                Phi = Gamma (x) S (constant scalar ORF, `makeglobalgp_fourier`):
-                `sum_{ab,mn} c_am Gamma^-1_ab S^-1_mn c_bn`, no (npsr m)^2 matrix;
-              - `gp.Phi_inv(params) -> (Phi^-1, log|Phi|)`, a structured inverse
-                (e.g. per-mode for anisotropic ORFs): a dense quadratic form;
-              - otherwise Phi is solved densely.
+            matches gp.index slice ordering).
+          - `gp.separable_prior` (one ORF, diagonal spectrum): the same
+            density from `structured.separable_contrib`, without the dense Phi.
+          - dense Phi with an analytic `(inverse, logabsdet)` (`gp.Phi_inv` or
+            `gp.Phi.inv`): the same density without factorising Phi.
         """
         b = mm.GraphBuilder()
         c_for_prior = b.leaf(None, name='c_for_prior')
@@ -1477,29 +1538,6 @@ class CompoundGP:
         def _slice_op(s, e):
             return lambda c: c[:, s:e]
 
-        def _dense_contrib(c_, Phi_):
-            cf = c_.reshape(-1)
-            return (-0.5 * cf @ jnp.linalg.solve(Phi_, cf)
-                    - 0.5 * jnp.linalg.slogdet(Phi_)[1])
-
-        def _kron_contrib(c_, orf_inv_, spectrum_inv_):
-            # Phi = Gamma (x) S, c_ shape (npsr, m):
-            #   c^T Phi^-1 c = sum_{ab,mn} c_am (Gamma^-1)_ab (S^-1)_mn c_bn
-            # O(npsr^2 m) with no (npsr m)^2 matrix; S^-1 is a vector for a diagonal spectrum
-            S_inv_, logdet_ = spectrum_inv_
-            if S_inv_.ndim == 1:
-                quad = jnp.einsum('am,ab,bm,m->', c_, orf_inv_, c_, S_inv_)
-            else:
-                quad = jnp.einsum('am,ab,bn,mn->', c_, orf_inv_, c_, S_inv_)
-            return -0.5 * quad - 0.5 * logdet_
-
-        def _inv_contrib(c_, inv_):
-            # inv_ = gp.Phi_inv(params) = (Phi^-1, log|Phi|): the GP's own structured
-            # inverse (e.g. Gamma^-1 (x) S^-1 for HD), so Phi is never factorized here
-            Phi_inv_, logdet_ = inv_
-            cf = c_.reshape(-1)
-            return -0.5 * cf @ (Phi_inv_ @ cf) - 0.5 * logdet_
-
         def _diag_contrib(c_, Phi_):
             return (-0.5 * jnp.sum(c_ * c_ / Phi_)
                     - 0.5 * jnp.sum(jnp.log(jnp.abs(Phi_))))
@@ -1509,25 +1547,28 @@ class CompoundGP:
             s, e = offsets[i], offsets[i + 1]
             c_slice = b.node(_slice_op(s, e), [c_for_prior],
                              description=f'c_for_prior[:,{s}:{e}]')
-            if isinstance(gp.Phi, NoiseMatrix2D) and getattr(gp, 'Phi_inv_kron', None) is not None:
-                # Kronecker factors: constant Gamma^-1 and live S^-1 as separate leaves,
-                # so the constant folds (never bundled with the live spectrum)
-                orf_inv, spectrum_inv = gp.Phi_inv_kron
-                orf_inv_leaf = b.leaf(orf_inv, name=f'gp{i}_orfinv')
-                spectrum_inv_leaf = b.leaf(spectrum_inv, name=f'gp{i}_spectruminv')
-                contrib = b.node(_kron_contrib, [c_slice, orf_inv_leaf, spectrum_inv_leaf],
-                                 description=f'gp{i} Kronecker logprior')
-            elif isinstance(gp.Phi, NoiseMatrix2D) and getattr(gp, 'Phi_inv', None) is not None:
-                # prefer the GP's structured inverse, as matrix.VectorCompoundGP does
-                phi_inv_leaf = b.leaf(gp.Phi_inv, name=f'gp{i}_phiinv')
-                contrib = b.node(_inv_contrib, [c_slice, phi_inv_leaf],
-                                 description=f'gp{i} structured-inverse logprior')
-            elif isinstance(gp.Phi, NoiseMatrix2D):
-                phi_n_leaf = b.leaf(gp.Phi.N, name=f'gp{i}_phiN')
-                contrib = b.node(_dense_contrib, [c_slice, phi_n_leaf],
+            separable = getattr(gp, 'separable_prior', None)
+            if separable is not None:
+                contribs.append(b.node(
+                    separable_contrib,
+                    [c_slice,
+                     b.leaf(separable.spectrum, name=f'gp{i}_spectrum'),
+                     b.leaf(separable.orf_cholesky, name=f'gp{i}_orf_cholesky'),
+                     b.leaf(separable.orf_logdet, name=f'gp{i}_orf_logdet')],
+                    description=f'gp{i} separable logprior'))
+                continue
+            inv_fn = getattr(gp, 'Phi_inv', None) or getattr(gp.Phi, 'inv', None)
+            if isinstance(gp.Phi, NoiseMatrix2D) and inv_fn is not None:
+                inverse, logabsdet = b.leaf(inv_fn, name=f'gp{i}_analytic_inverse').split()
+                contribs.append(b.node(
+                    inverse_coefficient_logprior, [c_slice, inverse, logabsdet],
+                    description=f'gp{i} analytic-inverse logprior'))
+                continue
+            phi_n_leaf = b.leaf(gp.Phi.N, name=f'gp{i}_phiN')
+            if isinstance(gp.Phi, NoiseMatrix2D):
+                contrib = b.node(dense_coefficient_logprior, [c_slice, phi_n_leaf],
                                  description=f'gp{i} dense logprior')
             else:
-                phi_n_leaf = b.leaf(gp.Phi.N, name=f'gp{i}_phiN')
                 contrib = b.node(_diag_contrib, [c_slice, phi_n_leaf],
                                  description=f'gp{i} diag logprior')
             contribs.append(contrib)

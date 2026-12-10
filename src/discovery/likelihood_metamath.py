@@ -23,6 +23,7 @@ from . import metamatrix
 from . import metamath
 from . import utils as kh
 from . import summary
+from . import transport as tr
 
 # Kernel
 #   ConstantKernel
@@ -64,6 +65,14 @@ def ffunc(graph):
         outfunc.graph = func.graph
 
     return outfunc
+
+
+def _invalidate(obj):
+    """Drop every cached frontend of `obj`, so each is rebuilt on next access."""
+    for cls in type(obj).__mro__:
+        for name, attr in vars(cls).items():
+            if isinstance(attr, functools.cached_property):
+                obj.__dict__.pop(name, None)
 
 
 class PulsarLikelihood(summary.SummaryMixin):
@@ -160,14 +169,11 @@ class PulsarLikelihood(summary.SummaryMixin):
             if hasattr(gp, 'name'):
                 self.name = gp.name
 
+    # allow replacement of residuals
     def __setattr__(self, name, value):
-        if name == 'residuals' and 'logL' in self.__dict__:
-            self.y = value
-
-            if len(self.delay) > 0:
-                self.y = metamath.CompoundDelay(self.y, self.delay)
-
-            del self.logL
+        if name == 'residuals' and 'N' in self.__dict__:
+            self.y = metamath.CompoundDelay(value, self.delay) if self.delay else value
+            _invalidate(self)
         else:
             self.__dict__[name] = value
 
@@ -243,11 +249,8 @@ class GlobalLikelihood(summary.SummaryMixin):
     def __setattr__(self, name, value):
         if name == 'residuals':
             for psl, y in zip(self.psls, value):
-                psl.y = y
-
-            for p in ['os', 'os_rhosigma', 'logL', 'sample_conditional', 'conditional']:
-                if p in self.__dict__:
-                    delattr(self, p)
+                psl.residuals = y
+            _invalidate(self)
         else:
             self.__dict__[name] = value
 
@@ -539,7 +542,21 @@ class GlobalLikelihood(summary.SummaryMixin):
 
 class ArrayLikelihood(summary.SummaryMixin):
     def __init__(self, psls, *, commongp=None, globalgp=None, transform=None,
-                 decenter=False, extsignals=None, reference=None):
+                 decenter=False, extsignals=None, reference=None,
+                 clogl_form="auto", transport=None):
+        if clogl_form not in ("auto", "cross", "residual"):
+            raise ValueError(f"unknown clogl_form {clogl_form!r}")
+        if decenter and transport is not None:
+            raise ValueError(
+                "ArrayLikelihood: decenter=True and transport= are mutually "
+                "exclusive; decenter=True builds a transport itself")
+        if (decenter or transport is not None) and commongp is None:
+            raise ValueError(
+                "ArrayLikelihood: decenter/transport requires a commongp")
+        # clogL algebra: "cross" forms F^T N^-1 F per pulsar, "residual" solves
+        # for the residual y - F c instead; "auto" resolves to "residual" iff a
+        # per-pulsar noise solve has free parameters (see clogl_form_resolved).
+        self.clogl_form = clogl_form
         self.psls = psls
         self.commongp = commongp
         self.globalgp = globalgp
@@ -559,6 +576,25 @@ class ArrayLikelihood(summary.SummaryMixin):
         # deterministic Fourier signals, use makecommongp_fourier(..., means=...)
         # instead.
         self.extsignals = extsignals
+        # transport: a caller-built `transport.ArrayTransport` applied to the
+        # sampled coefficients in `clogL`, e.g. one whose reference noise is
+        # pinned at a noisedict when white noise varies. `decenter=True`
+        # builds the default one (`transport.decenter`) when `clogL` is
+        # built. A caller-built transport is used as given: the likelihood's
+        # `extsignals` are not added to its origin, and its baked reference
+        # residual does not follow a later change of the pulsars' residuals,
+        # so it then stays centered on the old data (the density remains
+        # exact; only the conditioning degrades). Rebuild it after a swap.
+        self.transport = transport
+
+    # allow replacement of residuals
+    def __setattr__(self, name, value):
+        if name == 'residuals':
+            for psl, y in zip(self.psls, value):
+                psl.residuals = y
+            _invalidate(self)
+        else:
+            self.__dict__[name] = value
 
     def _freeze_reference(self, Phi):
         """Thin top layer: evaluate a GP level's prior covariance Phi at the
@@ -576,18 +612,27 @@ class ArrayLikelihood(summary.SummaryMixin):
         arr = getN(self.reference) if callable(getN) else getN
         return metamath.NoiseMatrix(kh.jnp.asarray(arr))
 
+    @property
+    def clogl_form_resolved(self):
+        """The clogL form in use: "cross" or "residual"."""
+        if self.clogl_form != "auto":
+            return self.clogl_form
+
+        # with constant noise the cross form's F^T N^-1 F folds at trace time
+        varying = any(metamatrix.graph_params(psl.N.make_solve) for psl in self.psls)
+        return "residual" if varying else "cross"
+
     @functools.cached_property
     def conditional(self):
         # eventually move to constructor
         if self.commongp is None or self.globalgp is not None:
             raise ValueError("ArrayLikelihood.conditional currently only works with commongp.")
 
-        if not hasattr(self, 'vsm'):
-            commongp = metamath.CompoundGP(self.commongp)
-            Ns, self.ys = zip(*[(psl.N, psl.y) for psl in self.psls])
-            self.vsm = metamath.VectorWoodburyKernel(Ns, commongp.F, commongp.Phi)
-            self.vsm.index = getattr(commongp, 'index', None)
-            self.vsm.means = getattr(commongp, 'means', None)
+        commongp = metamath.CompoundGP(self.commongp)
+        Ns, self.ys = zip(*[(psl.N, psl.y) for psl in self.psls])
+        self.vsm = metamath.VectorWoodburyKernel(Ns, commongp.F, commongp.Phi)
+        self.vsm.index = getattr(commongp, 'index', None)
+        self.vsm.means = getattr(commongp, 'means', None)
 
         if hasattr(self.vsm, 'make_conditional'):
             return ffunc(self.vsm.make_conditional(self.ys))
@@ -631,53 +676,7 @@ class ArrayLikelihood(summary.SummaryMixin):
 
         Ns, self.ys = zip(*[(psl.N, psl.y) for psl in self.psls])
 
-        # Both this line and the decentering code below assume N and F are constants.
         self.vsm = metamath.VectorWoodburyKernel(Ns, commongp.F, commongp.Phi)
-
-        if self.decenter:
-            # Build a decentering reparam closure. Precomputes per-pulsar
-            # NmF / FtNmF / NmFty at trace time (constant N assumption).
-            # All metamath kernels expose `make_solve` as a graph and a
-            # CompoundGP's `.F` may be either an array or a graph dict;
-            # materialize each via `mm.func(...)({}, params={})`.
-            def _solve_2d(N, F):
-                return metamatrix.func(N.make_solve)(F, params={})
-
-            def _eval_F(F):
-                if isinstance(F, dict):
-                    return kh.jnp.asarray(metamatrix.func(F)(params={}))
-                return kh.jnp.asarray(F)
-
-            vsm_Fs = [_eval_F(F) for F in self.vsm.Fs]
-            NmFs, ldNs = zip(*[_solve_2d(N, F) for N, F in zip(self.vsm.Ns, vsm_Fs)])
-            FtNmFs = [F.T @ NmF for F, NmF in zip(vsm_Fs, NmFs)]
-            NmFtys = [NmF.T @ y for NmF, y in zip(NmFs, self.ys)]
-            FtNmF, NmFty = kh.jnparray(FtNmFs), kh.jnparray(NmFtys)
-
-            def decenter_transform(params, c):
-                cgp_list = (self.commongp if isinstance(self.commongp, list)
-                            else [self.commongp])
-                phis_invs_commongp = [gp.Phi.getN(params)**-1 for gp in cgp_list]
-                if self.globalgp is not None:
-                    # decenter using CURN: just the diagonal of the globalgp Phi
-                    phis_invs_globalgp = (kh.jnp.diag(
-                        self.globalgp.Phi.getN(params)**-1
-                    ).reshape((len(self.psls), -1)))
-                    phis_invs = kh.jnp.concatenate(
-                        [*phis_invs_commongp, phis_invs_globalgp], axis=1)
-                else:
-                    phis_invs = kh.jnp.concatenate([*phis_invs_commongp], axis=1)
-                i1, i2 = kh.jnp.diag_indices(phis_invs.shape[1], ndim=2)
-
-                cf = kh.matrix_factor(FtNmF.at[:, i1, i2].add(phis_invs), lower=True)
-                am = kh.jsp.linalg.solve_triangular(
-                    cf[0], c, trans=1, lower=cf[1])
-                mus = kh.matrix_solve(cf, NmFty)
-                # Jacobian of f^-1 wrt xi: |L|; cf[0] is L^-1.
-                ldL = -kh.jnp.logdet(cf[0][:, i1, i2])
-
-                return am + mus, ldL
-            decenter_transform.params = []
 
         if hasattr(commongp, 'prior'):
             self.vsm.prior = commongp.prior
@@ -687,14 +686,28 @@ class ArrayLikelihood(summary.SummaryMixin):
         self.vsm.means = getattr(commongp, 'means', None)
 
         # reparam stage: bijections on the GP coefficients; Jacobians compose.
+        # The transport comes first, before any user transform.
         reparams = []
-        if self.decenter:
-            reparams.append(decenter_transform)
+        transport = (tr.decenter(self.psls, self.commongp, self.globalgp, self.extsignals)
+                     if self.decenter else self.transport)
+        if transport is not None:
+            index = (self.vsm.index if isinstance(self.vsm.index, list)
+                     else [{par: sli} for par, sli in self.vsm.index.items()])
+            expected = [list(d) for d in index]
+            actual = [list(t.index) for t in transport.transports]
+            if actual != expected:
+                raise ValueError(
+                    f"transport coefficient keys per pulsar {actual} do not "
+                    f"match the likelihood's {expected}")
+            reparams.append(transport.as_reparam())
         if self.transform is not None:
             reparams.extend(self.transform if isinstance(self.transform, (list, tuple))
                             else [self.transform])
 
-        loglike = self.vsm.make_kernelproduct_gpcomponent(
+        make_product = (self.vsm.make_residualproduct
+                        if self.clogl_form_resolved == "residual"
+                        else self.vsm.make_kernelproduct_gpcomponent)
+        loglike = make_product(
             self.ys, transform=reparams, extsignals=self.extsignals)
 
         # metamath.VectorWoodburyKernel returns a graph; matrix.py still
@@ -792,6 +805,10 @@ class ArrayLikelihood(summary.SummaryMixin):
         return loglike
 
     def cglogL(self, cgmaxiter=100, make_logdet='CG-MDL', detmatvecs=5, detsamples=200, clip=None):
+        raise NotImplementedError(
+            "ArrayLikelihood.cglogL is not available with metamath kernels: "
+            "they do not implement make_kernelterms.")
+
         commongp = metamath.CompoundGP(self.commongp)
 
         Ns, self.ys = zip(*[(psl.N, psl.y) for psl in self.psls])
