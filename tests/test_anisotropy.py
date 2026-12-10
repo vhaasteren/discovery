@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import typing
+
 import jax
 import jax.numpy as jnp
 jax.config.update('jax_enable_x64', True)
@@ -266,7 +268,8 @@ class TestBasisValuedORF:
     def test_cglogL_rejects_basis_orf(self):
         """cglogL needs `factors`, which a basis-valued ORF has no Kronecker structure for.
 
-        It must fail rather than quietly return something wrong.
+        It must fail rather than quietly return something wrong -- and for that reason, not
+        because the optional CG/logdet dependencies happen to be missing.
         """
         psrs = _pulsars()
         T = ds.getspan(psrs)
@@ -280,8 +283,25 @@ class TestBasisValuedORF:
             commongp=ds.makecommongp_fourier(psrs, ds.powerlaw, NFREQ, T=T, name='rednoise'),
             globalgp=gp)
 
-        with pytest.raises(Exception):
+        with pytest.raises(NotImplementedError, match="Kronecker factors"):
             al.cglogL()
+
+    def test_matches_manual_phi(self):
+        """Phi equals sum_p kron(Gamma_p, diag(S_p)) built by hand.
+
+        Phi and Phi_inv share their assembly, so agreement between them says nothing about
+        whether either is the intended matrix; this pins it independently.
+        """
+        psrs = _pulsars()
+        gp = self._gp(psrs, ds.getspan(psrs))
+
+        Phi = np.array(gp.Phi.getN(PIXPARS))
+        pos = [p.pos for p in psrs]
+        G = np.array([[pixel_orf(a, b) for b in pos] for a in pos])
+        S = np.array(pixel_prior(None, None, PIXPARS['gw_log10_rho'], PIXPARS['gw_coefs']))
+
+        expected = sum(np.kron(G[:, :, p], np.diag(S[:, p])) for p in range(NPIX))
+        assert np.allclose(Phi, expected, rtol=1e-12, atol=0)
 
     def test_arraylikelihood_matches_globallikelihood(self):
         """The same pixel model gives the same logL on the matrix and metamath routes.
@@ -561,6 +581,43 @@ class TestParameterDependentORF:
         assert abs(dalpha) > 0.0
 
 
+    def test_sequence_argument_is_sized_by_the_orf(self):
+        """A typing.Sequence ORF argument takes its `(n)` suffix from `orf.sizes`.
+
+        Its length belongs to the ORF, not to the Fourier basis: sizing it from
+        `components` gave the wrong length, and a non-integer `components` put the whole
+        array into the parameter name.
+        """
+        psrs = _pulsars()
+        T = ds.getspan(psrs)
+
+        def seq_orf(pos1, pos2, clm: typing.Sequence):
+            return hd_traceable(pos1, pos2) + clm[0] * jnp.where(jnp.all(pos1 == pos2), 1.0 + 1.0e-6, 1.0)
+
+        with pytest.raises(ValueError, match="sizes"):
+            ds.makeglobalgp_fourier(psrs, ds.powerlaw, seq_orf, components=NFREQ, T=T, name='gw')
+
+        seq_orf.sizes = {'clm': 3}
+        for components in (NFREQ, np.arange(1, NFREQ + 1)):
+            gp = ds.makeglobalgp_fourier(psrs, ds.powerlaw, seq_orf, components=components, T=T, name='gw')
+            assert sorted(gp.Phi.params) == ['gw_gamma', 'gw_log10_A', 'gw_orf_clm(3)']
+
+    def test_indefinite_phi_is_not_silently_inverted(self):
+        """With Cholesky factorization a non-positive-definite Phi gives NaN, not a finite log|det|.
+
+        The stacked inverse must behave like the dense route here: a sampler wandering to
+        an ORF parameter where Gamma is indefinite has to see the point rejected.
+        """
+        psrs = _pulsars()
+        gp = self._gp(psrs, ds.getspan(psrs))
+        pars = {'gw_log10_A': -14.5, 'gw_gamma': 4.33, 'gw_orf_alpha': -2.0}
+
+        assert np.linalg.eigvalsh(np.array(gp.Phi.getN(pars))).min() < 0
+        assert ds.utils.matrix_norm == 2.0      # Cholesky, the default
+        assert not np.isfinite(float(gp.Phi_inv(pars)[1]))
+        assert not np.isfinite(float(gp.Phi.make_inv()(pars)[1]))
+
+
 class TestScalarORFUnchanged:
     """Non-regression on the path that was not modified."""
 
@@ -587,3 +644,14 @@ class TestScalarORFUnchanged:
         ref, ldref = gp.Phi.make_inv()(pars)
         assert np.allclose(np.array(fast), np.array(ref), rtol=1e-10, atol=0)
         assert np.isclose(float(ldfast), float(ldref), rtol=1e-12)
+
+    def test_asymmetric_orf_is_rejected(self):
+        """An ORF that is not symmetric in its two positions does not define a covariance."""
+        psrs = _pulsars()
+
+        def lopsided_orf(pos1, pos2):
+            return 1.0 if np.all(pos1 == pos2) else 0.1 * pos1[0]
+
+        with pytest.raises(ValueError, match="not symmetric"):
+            ds.makeglobalgp_fourier(psrs, ds.powerlaw, lopsided_orf, components=NFREQ,
+                                    T=ds.getspan(psrs), name='gw')

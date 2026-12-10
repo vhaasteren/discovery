@@ -1492,14 +1492,29 @@ def makeglobalgp_fourier(psrs, priors, orfs, components, T, fourierbasis=fourier
     # ORF parameters live in their own `_orf_` namespace: without it an ORF argument
     # and a prior argument sharing a name (say `gamma`) would both map to
     # `{name}_{orfname}_{arg}` and silently become one parameter.
+    #
+    # A `typing.Sequence` ORF argument gets the usual `(n)` size suffix, but its length is
+    # a property of the ORF (number of pixels, of spherical-harmonic coefficients, ...),
+    # not of the Fourier basis, so the ORF has to declare it: `orf.sizes = {arg: n}`.
+    def orfargsuffix(orf, orfspec, arg):
+        if orfspec.annotations.get(arg) != typing.Sequence:
+            return ''
+
+        size = getattr(orf, 'sizes', {}).get(arg)
+        if size is None:
+            raise ValueError(f"makeglobalgp_fourier: cannot size the typing.Sequence argument '{arg}' of ORF "
+                             f"'{orf.__name__}'. Set {orf.__name__}.sizes = {{'{arg}': n}}, or drop the "
+                             "annotation and pass the array under the unsuffixed parameter name.")
+
+        return f'({int(size)})'
+
     orfargmaps = []
     for orf in orfs:
         orfspec = inspect.getfullargspec(orf)
         orfargs = [arg for arg in orfspec.args[2:] if arg not in exclude]
         if orfargs:
             orfname = f'{name}' if len(orfs) == 1 else f'{name}_{re.sub("_", "", orf.__name__)}'
-            orfargmaps.append([f'{orfname}_orf_{arg}' + (f'({components})' if orfspec.annotations.get(arg) == typing.Sequence else '')
-                               for arg in orfargs])
+            orfargmaps.append([f'{orfname}_orf_{arg}' + orfargsuffix(orf, orfspec, arg) for arg in orfargs])
         else:
             orfargmaps.append(None)
 
@@ -1516,10 +1531,18 @@ def makeglobalgp_fourier(psrs, priors, orfs, components, T, fourierbasis=fourier
         pulsar axes (a Python double loop over pairs is ~200x slower once the ORF returns
         a basis vector per pair). Such an ORF must be jax-traceable -- no Python branching
         on the positions, so the usual `if np.all(pos1 == pos2)` pulsar-term trick has to
-        be written arithmetically -- and is assumed symmetric in its two positions.
+        be written arithmetically.
+
+        Either way Gamma[a, b] = orf(pos_a, pos_b), and it must be symmetric under a <-> b
+        or Phi is not a covariance. That is checked here for a constant ORF; for a
+        parameter-dependent one it cannot be checked at build time and is assumed.
         """
         if orfargmap is None:
-            return utils.jnparray([[orf(p1.pos, p2.pos) for p1 in psrs] for p2 in psrs])
+            G = np.array([[orf(p1.pos, p2.pos) for p2 in psrs] for p1 in psrs])
+            if not np.allclose(G, np.swapaxes(G, 0, 1), rtol=1e-10, atol=1e-12):
+                raise ValueError(f"makeglobalgp_fourier: ORF '{orf.__name__}' is not symmetric in its two pulsar positions.")
+
+            return utils.jnparray(G)
 
         nargs = len(orfargmap)
         return jax.vmap(jax.vmap(orf, in_axes=(None, 0) + (None,) * nargs),
@@ -1584,8 +1607,17 @@ def makeglobalgp_fourier(psrs, priors, orfs, components, T, fourierbasis=fourier
         sizes, which is the difference between a likelihood call being dominated by the Phi
         inverse or by the (irreducibly dense) Sigma solve downstream. Returns the dense
         inverse and log|Phi|, matching the generic `make_inv` contract.
+
+        Factorizes like `denseinv` (and `NoiseMatrix12D_var.make_inv`), batched over modes,
+        so `ds.config()` picks Cholesky or LU here too -- and with Cholesky a Phi that is
+        not positive definite gives NaN, as on the dense route, instead of a finite
+        inverse and log|det|.
         """
-        return scatterblocks(jnp.linalg.inv(blocks)), jnp.sum(jnp.linalg.slogdet(blocks)[1])
+        cf = utils.matrix_factor(blocks)
+        inv = utils.matrix_solve(cf, jnp.broadcast_to(jnp.eye(npsr), blocks.shape))
+
+        return (scatterblocks(inv),
+                utils.matrix_norm * jnp.sum(jnp.log(jnp.abs(jnp.diagonal(cf[0], axis1=-2, axis2=-1)))))
 
     def denseinv(Phi):
         """Invert an assembled Phi with no structure left to exploit -- the fallback path.
@@ -1617,9 +1649,11 @@ def makeglobalgp_fourier(psrs, priors, orfs, components, T, fourierbasis=fourier
                 if orfmat.ndim == 2:
                     return jnp.kron(orfmat, jnp.make2d(phi))
 
-                # the jnp.dot handles the "pixel basis" case where the elements of orfmat are n-vectors
-                # and phidiag is an (m x n)-matrix; here n is the number of pixels and m of Fourier components
-                return jnp.block([[jnp.make2d(jnp.dot(phi, val)) for val in row] for row in orfmat])
+                # the "pixel basis" case: the elements of orfmat are n-vectors and phi is an
+                # (m x n)-matrix (or (m x m x n) if it correlates frequency bins); here n is the
+                # number of pixels and m of Fourier components. Same assembly as invprior below.
+                return (densifyblocks(denseterm(orfmat, phi)) if iscorrelated(orfmat, phi)
+                        else scatterblocks(stackterm(orfmat, phi)))
             priorfunc.params = argmap
             priorfunc.type = jax.Array
 

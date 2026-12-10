@@ -143,7 +143,36 @@ For composite processes (e.g., HD + monopole):
        name='gw'
    )
 
-Parameters are named ``{name}_{orf_name}_{argX}`` (e.g., ``gw_hd_orf_log10_A``).
+Parameters are named ``{name}_{orfname}_{argX}``, where ``orfname`` is the ORF
+function's name with its underscores removed (e.g., ``gw_hdorf_log10_A``).
+
+An ORF is a function ``orf(pos1, pos2, *args)``. With only the two positions it
+is evaluated once at build time. Any further argument is a sampled parameter in
+its own ``_orf_`` namespace, ``{name}_orf_{arg}`` (``{name}_{orfname}_orf_{arg}``
+with several ORFs), so it cannot collide with a spectrum argument of the same
+name:
+
+.. code-block:: python
+
+   def mixed_orf(pos1, pos2, alpha):
+       same = jnp.all(pos1 == pos2)
+       return hd(pos1, pos2) + alpha * jnp.where(same, 1.0 + 1e-6, 1.0)
+
+   gp = ds.makegp_fourier_global(psrs, ds.powerlaw, mixed_orf,
+                                 components=14, T=Tspan, name='gw')
+   # parameters: gw_log10_A, gw_gamma, gw_orf_alpha
+
+A parameter-dependent ORF is evaluated on every likelihood call, vectorized over
+pulsar pairs with ``jax.vmap``. It must therefore be JAX-traceable (no Python
+``if`` on the positions; write the pulsar term with ``jnp.where``) and symmetric
+in its two positions. To keep a hyperparameter fixed, close over it instead of
+making it an argument. A ``typing.Sequence`` argument gets the usual ``(n)``
+suffix, with the length declared by the ORF as ``orf.sizes = {'arg': n}``.
+
+An ORF may also return a vector per pulsar pair (a pixel or spherical-harmonic
+basis). The spectrum then returns one column per basis element, shape
+``(2 * components, nbasis)``, and the covariance is their contraction over the
+basis. ``ArrayLikelihood.cglogL`` supports only a single constant scalar ORF.
 
 See :func:`~discovery.signals.makegp_fourier_global`.
 

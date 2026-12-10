@@ -801,6 +801,12 @@ class ArrayLikelihood(summary.SummaryMixin):
             loglike = self.vsm.make_kernelproduct(self.ys)
         else:
             factors = self.globalgp.factors
+            if factors is None:
+                raise NotImplementedError(
+                    "ArrayLikelihood.cglogL needs a globalgp with Kronecker factors (gp.factors): "
+                    "one constant scalar ORF. Basis-valued, parameter-dependent and summed ORFs "
+                    "have none; use logL.")
+
             kterms = self.vsm.make_kernelterms(self.ys, self.globalgp.Fs)
 
             npsr = len(self.globalgp.Fs)
