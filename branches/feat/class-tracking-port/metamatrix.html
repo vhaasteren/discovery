@@ -1182,8 +1182,9 @@ at <code class="docutils literal notranslate"><span class="pre">params0</span></
 <li><p><code class="docutils literal notranslate"><span class="pre">diagnostics()</span></code> gains a <code class="docutils literal notranslate"><span class="pre">&quot;tracking&quot;</span></code> entry: the tracked <code class="docutils literal notranslate"><span class="pre">params</span></code>, their
 values <code class="docutils literal notranslate"><span class="pre">params0</span></code>, and the <code class="docutils literal notranslate"><span class="pre">n_classes</span></code>, <code class="docutils literal notranslate"><span class="pre">n_dense</span></code> and <code class="docutils literal notranslate"><span class="pre">n_epoch</span></code> counts.</p></li>
 <li><p>Not supported (<code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code>): <code class="docutils literal notranslate"><span class="pre">origin_extsignals</span></code>, whose baked
-products would stay frozen, and <code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code>. <code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> therefore
-still requires parameter-free per-pulsar kernels.</p></li>
+products would stay frozen; a <code class="docutils literal notranslate"><span class="pre">reference_residual</span></code> that depends on
+parameters; and <code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code>. <code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> therefore still requires
+parameter-free per-pulsar kernels.</p></li>
 </ul>
 </section>
 <section id="conditioning-on-a-live-kernel-marginaltransport">
