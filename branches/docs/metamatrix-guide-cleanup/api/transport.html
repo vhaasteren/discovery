@@ -884,6 +884,15 @@ this pulsar’s.</p></li>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="discovery.transport.array_block">
+<span class="sig-prename descclassname"><span class="pre">discovery.transport.</span></span><span class="sig-name descname"><span class="pre">array_block</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">F</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">index</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conditioner_precision</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'external'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#array_block"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.array_block" title="Link to this definition">#</a></dt>
+<dd><p>Adapt a plain constant basis (e.g. a design matrix) to a TransportBlock.</p>
+<p><cite>index</cite> is <cite>{coefficient name: slice(0, k)}</cite>. <cite>conditioner_precision</cite> is
+the prior precision of the coefficients: a scalar, a (k,) vector, or a
+callable <cite>params -&gt; (k,)</cite> with <cite>.params</cite>.</p>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="discovery.transport.globalgp_curn_block">
 <span class="sig-prename descclassname"><span class="pre">discovery.transport.</span></span><span class="sig-name descname"><span class="pre">globalgp_curn_block</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">globalgp</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">psr_slot</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">npsr</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#globalgp_curn_block"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.globalgp_curn_block" title="Link to this definition">#</a></dt>
 <dd><p>Per-pulsar conditioner view of a dense global GP: the reciprocal of the
@@ -910,7 +919,7 @@ for any kernel, including Sherman-Morrison ECORR and Woodbury stacks.</p>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="discovery.transport.Transport">
-<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">discovery.transport.</span></span><span class="sig-name descname"><span class="pre">Transport</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">blocks</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_noise</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_residual</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'conditional_mode'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origin_extsignals</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">psr_slot</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#Transport"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.Transport" title="Link to this definition">#</a></dt>
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">discovery.transport.</span></span><span class="sig-name descname"><span class="pre">Transport</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">blocks</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_noise</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_residual</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'conditional_mode'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origin_extsignals</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">psr_slot</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">softclip</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#Transport"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.Transport" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">_Reparam</span></code></p>
 <p>Per-pulsar frozen-reference transport  xi -&gt; (q, ldJ).</p>
 <p>q = mu(params) + L(params)^-T xi,
@@ -919,6 +928,8 @@ ldJ = -sum(log diag L).</p>
 <p><cite>origin_extsignals</cite> (a list of <cite>utils.ExtSignal</cite>, with <cite>psr_slot</cite> naming
 this pulsar’s row) subtracts those deterministic signals from the
 reference residual, so mu follows their parameters; ldJ is unchanged.</p>
+<p><cite>softclip</cite> (<cite>{block name: zmax}</cite>) bounds mu on those blocks to
+<cite>zmax * tanh(mu / zmax)</cite>; like any translation it leaves ldJ unchanged.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="discovery.transport.Transport.apply">
 <span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xi</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#Transport.apply"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.Transport.apply" title="Link to this definition">#</a></dt>
@@ -928,6 +939,18 @@ reference residual, so mu follows their parameters; ldJ is unchanged.</p>
 <dt class="sig sig-object py" id="discovery.transport.Transport.split">
 <span class="sig-name descname"><span class="pre">split</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">q</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#Transport.split"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.Transport.split" title="Link to this definition">#</a></dt>
 <dd><p>{coefficient key: q[slice]}, in self.index order.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="discovery.transport.Transport.reference_noise_quadratic">
+<span class="sig-name descname"><span class="pre">reference_noise_quadratic</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">vector</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#Transport.reference_noise_quadratic"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.Transport.reference_noise_quadratic" title="Link to this definition">#</a></dt>
+<dd><p>vector^T N0^-1 vector under the frozen reference noise.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="discovery.transport.Transport.reference_noise_standard_deviation">
+<span class="sig-name descname"><span class="pre">reference_noise_standard_deviation</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#Transport.reference_noise_standard_deviation"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.Transport.reference_noise_standard_deviation" title="Link to this definition">#</a></dt>
+<dd><p>sqrt(diag(N0)), per TOA.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -951,14 +974,51 @@ cannot be represented per pulsar.</p>
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="discovery.transport.MarginalTransport">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">discovery.transport.</span></span><span class="sig-name descname"><span class="pre">MarginalTransport</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">kernel</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">y</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">block</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'conditional_mode'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#MarginalTransport"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.MarginalTransport" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#discovery.transport.Transport" title="discovery.transport.Transport"><code class="xref py py-class docutils literal notranslate"><span class="pre">Transport</span></code></a></p>
+<p>Live-kernel transport of one block  xi -&gt; (q, ldJ).</p>
+<p>As <cite>Transport</cite>, with the frozen N0 replaced by the covariance C(params)
+of <cite>kernel</cite>, a metamath Woodbury stack such as <cite>PulsarLikelihood.N</cite>:</p>
+<blockquote>
+<div><p>A(params) = W^T C^-1 W + diag(p(params)),   mu = A^-1 W^T C^-1 y.</p>
+</div></blockquote>
+<p>The GPs folded into <cite>kernel</cite> are thereby marginalized, and only the
+block’s coefficients are transported. <cite>y</cite> is a fixed residual.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="discovery.transport.MarginalTransport.apply">
+<span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xi</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#MarginalTransport.apply"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.MarginalTransport.apply" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="discovery.transport.MarginalTransport.live_kernel_quadratic">
+<span class="sig-name descname"><span class="pre">live_kernel_quadratic</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vector</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#MarginalTransport.live_kernel_quadratic"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.MarginalTransport.live_kernel_quadratic" title="Link to this definition">#</a></dt>
+<dd><p>vector^T C(params)^-1 vector under the live kernel.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="discovery.transport.MarginalTransport.live_kernel_standard_deviation">
+<span class="sig-name descname"><span class="pre">live_kernel_standard_deviation</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#MarginalTransport.live_kernel_standard_deviation"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.MarginalTransport.live_kernel_standard_deviation" title="Link to this definition">#</a></dt>
+<dd><p>sqrt(diag(C(params))), per TOA.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="discovery.transport.marginal_transport">
+<span class="sig-prename descclassname"><span class="pre">discovery.transport.</span></span><span class="sig-name descname"><span class="pre">marginal_transport</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">kernel</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">y</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">block</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'conditional_mode'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#marginal_transport"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.marginal_transport" title="Link to this definition">#</a></dt>
+<dd><p>Build a <cite>MarginalTransport</cite>.</p>
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="discovery.transport.ArrayTransport">
 <em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">discovery.transport.</span></span><span class="sig-name descname"><span class="pre">ArrayTransport</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">transports</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#ArrayTransport"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.ArrayTransport" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">_Reparam</span></code></p>
 <p>Per-pulsar transports behind one array reparam on (npsr, k)
 coefficients.</p>
 <p>The transports must have equal dimension k (the array coefficient
-contract is rectangular), a common origin, and either no ExtSignal
-origins or the same ones on every pulsar.</p>
+contract is rectangular), a common origin, no softclip, and either no
+ExtSignal origins or the same ones on every pulsar.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="discovery.transport.ArrayTransport.apply">
 <span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">c</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/discovery/transport.html#ArrayTransport.apply"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#discovery.transport.ArrayTransport.apply" title="Link to this definition">#</a></dt>
@@ -1050,16 +1110,26 @@ build the <a href="#id1"><span class="problematic" id="id2">`</span></a>Transpor
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.gp_block"><code class="docutils literal notranslate"><span class="pre">gp_block()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.array_block"><code class="docutils literal notranslate"><span class="pre">array_block()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.globalgp_curn_block"><code class="docutils literal notranslate"><span class="pre">globalgp_curn_block()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.reference_noise"><code class="docutils literal notranslate"><span class="pre">reference_noise()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.reference_noise_frozen"><code class="docutils literal notranslate"><span class="pre">reference_noise_frozen()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.Transport"><code class="docutils literal notranslate"><span class="pre">Transport</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.Transport.apply"><code class="docutils literal notranslate"><span class="pre">Transport.apply()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.Transport.split"><code class="docutils literal notranslate"><span class="pre">Transport.split()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.Transport.reference_noise_quadratic"><code class="docutils literal notranslate"><span class="pre">Transport.reference_noise_quadratic()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.Transport.reference_noise_standard_deviation"><code class="docutils literal notranslate"><span class="pre">Transport.reference_noise_standard_deviation()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.Transport.validate"><code class="docutils literal notranslate"><span class="pre">Transport.validate()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.Transport.diagnostics"><code class="docutils literal notranslate"><span class="pre">Transport.diagnostics()</span></code></a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.MarginalTransport"><code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.MarginalTransport.apply"><code class="docutils literal notranslate"><span class="pre">MarginalTransport.apply()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.MarginalTransport.live_kernel_quadratic"><code class="docutils literal notranslate"><span class="pre">MarginalTransport.live_kernel_quadratic()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.MarginalTransport.live_kernel_standard_deviation"><code class="docutils literal notranslate"><span class="pre">MarginalTransport.live_kernel_standard_deviation()</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.marginal_transport"><code class="docutils literal notranslate"><span class="pre">marginal_transport()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.ArrayTransport"><code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.ArrayTransport.apply"><code class="docutils literal notranslate"><span class="pre">ArrayTransport.apply()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#discovery.transport.ArrayTransport.validate"><code class="docutils literal notranslate"><span class="pre">ArrayTransport.validate()</span></code></a></li>

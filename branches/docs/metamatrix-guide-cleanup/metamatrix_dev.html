@@ -862,7 +862,7 @@ writes the math once and lets <strong>constant folding</strong> specialise.</p>
 <td><p>Graph-native <code class="docutils literal notranslate"><span class="pre">PulsarLikelihood</span></code> / <code class="docutils literal notranslate"><span class="pre">GlobalLikelihood</span></code> / <code class="docutils literal notranslate"><span class="pre">ArrayLikelihood</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">src/discovery/transport.py</span></code></p></td>
-<td><p>Decentering as a free-standing reparameterization (<code class="docutils literal notranslate"><span class="pre">Transport</span></code>, <code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code>, <code class="docutils literal notranslate"><span class="pre">decenter</span></code>); a boundary module, see section 8.</p></td>
+<td><p>Decentering as a free-standing reparameterization (<code class="docutils literal notranslate"><span class="pre">Transport</span></code>, <code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code>, <code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code>, <code class="docutils literal notranslate"><span class="pre">decenter</span></code>); a boundary module, see section 8.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">src/discovery/structured.py</span></code></p></td>
 <td><p>Separable Fourier prior for global GPs (<code class="docutils literal notranslate"><span class="pre">SeparableFourierPrior</span></code>, <code class="docutils literal notranslate"><span class="pre">diagonal_fourier_covariance</span></code>).</p></td>
@@ -1010,9 +1010,9 @@ compose cleanly through the DSL, so it returns a plain callable.</p></li>
 <td><p>graph</p></td>
 <td><p>scalar log density</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">WoodburyKernel.make_kernelsolve(y,</span> <span class="pre">T)</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">WoodburyKernel.make_kernelsolve(y,</span> <span class="pre">T,</span> <span class="pre">working=None)</span></code></p></td>
 <td><p>callable wrapping graph</p></td>
-<td><p>matrix-era call sites</p></td>
+<td><p>matrix-era call sites; <code class="docutils literal notranslate"><span class="pre">working</span></code> is passed on to <code class="docutils literal notranslate"><span class="pre">metamatrix.func</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">WoodburyKernel.make_conditional(y)</span></code></p></td>
 <td><p>graph</p></td>
@@ -1224,9 +1224,20 @@ matrix mode.</p></li>
 conditional mode given the ExtSignal, the <code class="docutils literal notranslate"><span class="pre">likelihood.py</span></code> closure about the
 mode without it. Parity is therefore checked at equal coefficients; see
 <a class="reference internal" href="design/metamatrix/parity_coverage.html"><span class="doc std std-doc">parity_coverage</span></a>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code> reuses <code class="docutils literal notranslate"><span class="pre">kernel.make_kernelsolve(y,</span> <span class="pre">W,</span> <span class="pre">working=...)</span></code> for
+<span class="math notranslate nohighlight">\((W^\top C^{-1} y,\; W^\top C^{-1} W)\)</span> rather than a second copy of that
+algebra, and materializes it in <code class="docutils literal notranslate"><span class="pre">utils.bake_dtype()</span></code>.</p></li>
+<li><p>A frozen reference noise carries <code class="docutils literal notranslate"><span class="pre">diagonal()</span></code> next to <code class="docutils literal notranslate"><span class="pre">solve()</span></code>;
+<code class="docutils literal notranslate"><span class="pre">reference_noise_standard_deviation()</span></code> reads it. One walker,
+<code class="docutils literal notranslate"><span class="pre">_kernel_diagonal</span></code>, serves both it and <code class="docutils literal notranslate"><span class="pre">live_kernel_standard_deviation</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">softclip</span></code> is applied to <span class="math notranslate nohighlight">\(\mu\)</span> inside <code class="docutils literal notranslate"><span class="pre">Transport.apply</span></code>, after the
+ExtSignal terms; <code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code> does not batch it and refuses such
+transports.</p></li>
 <li><p>Tests: <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport.py</span></code> (parity with the <code class="docutils literal notranslate"><span class="pre">likelihood.py</span></code>
-decentering closure, Jacobian, error paths, float64 bake) and
-<code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport_structure.py</span></code>.</p></li>
+decentering closure, Jacobian, error paths, float64 bake),
+<code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport_structure.py</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport_extensions.py</span></code> (<code class="docutils literal notranslate"><span class="pre">array_block</span></code>, <code class="docutils literal notranslate"><span class="pre">softclip</span></code>,
+the reference-noise probes, <code class="docutils literal notranslate"><span class="pre">MarginalTransport</span></code>, <code class="docutils literal notranslate"><span class="pre">sampled_gps</span></code>).</p></li>
 </ul>
 </section>
 <hr class="docutils" />

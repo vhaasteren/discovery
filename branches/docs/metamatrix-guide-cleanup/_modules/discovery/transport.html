@@ -962,6 +962,28 @@
 
 
 
+<div class="viewcode-block" id="array_block">
+<a class="viewcode-back" href="../../api/transport.html#discovery.transport.array_block">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">array_block</span><span class="p">(</span><span class="n">F</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">conditioner_precision</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"external"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Adapt a plain constant basis (e.g. a design matrix) to a TransportBlock.</span>
+
+<span class="sd">    `index` is `{coefficient name: slice(0, k)}`. `conditioner_precision` is</span>
+<span class="sd">    the prior precision of the coefficients: a scalar, a (k,) vector, or a</span>
+<span class="sd">    callable `params -&gt; (k,)` with `.params`.</span>
+<span class="sd">    """</span>
+    <span class="n">F</span> <span class="o">=</span> <span class="n">_validate_columns</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">_eval_basis</span><span class="p">(</span><span class="n">F</span><span class="p">))</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">callable</span><span class="p">(</span><span class="n">conditioner_precision</span><span class="p">):</span>
+        <span class="n">constant</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">broadcast_to</span><span class="p">(</span><span class="n">conditioner_precision</span><span class="p">,</span> <span class="n">F</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">:]))</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">conditioner_precision</span><span class="p">(</span><span class="n">params</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">constant</span>
+        <span class="n">conditioner_precision</span><span class="o">.</span><span class="n">params</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">return</span> <span class="n">TransportBlock</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">F</span><span class="p">,</span>
+                          <span class="n">_single_key_index</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="n">F</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">name</span><span class="p">),</span>
+                          <span class="n">conditioner_precision</span><span class="p">)</span></div>
+
+
+
 <div class="viewcode-block" id="globalgp_curn_block">
 <a class="viewcode-back" href="../../api/transport.html#discovery.transport.globalgp_curn_block">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">globalgp_curn_block</span><span class="p">(</span><span class="n">globalgp</span><span class="p">,</span> <span class="n">psr_slot</span><span class="p">,</span> <span class="n">npsr</span><span class="p">):</span>
@@ -996,9 +1018,33 @@
 
 <span class="k">class</span><span class="w"> </span><span class="nc">_FrozenSolve</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Reference-noise operator: solve(rhs) -&gt; (N0^-1 rhs, logdet), with no</span>
-<span class="sd">    free parameters."""</span>
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">solve</span><span class="p">,</span> <span class="n">description</span><span class="p">):</span>
+<span class="sd">    free parameters, and diagonal() -&gt; diag(N0) where the kernel allows."""</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">solve</span><span class="p">,</span> <span class="n">description</span><span class="p">,</span> <span class="n">diagonal</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">solve</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">description</span> <span class="o">=</span> <span class="n">solve</span><span class="p">,</span> <span class="n">description</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">diagonal</span> <span class="o">=</span> <span class="n">diagonal</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_kernel_diagonal</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""diag of a kernel's covariance at `params`, for a NoiseMatrix, a</span>
+<span class="sd">    NoiseMatrixSM, or a Woodbury stack of GPs on either."""</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">value</span><span class="p">(</span><span class="n">x</span><span class="p">):</span>
+        <span class="n">const</span><span class="p">,</span> <span class="n">fn</span> <span class="o">=</span> <span class="n">metamath</span><span class="o">.</span><span class="n">_materialize</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">const</span> <span class="k">if</span> <span class="n">fn</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">fn</span><span class="p">(</span><span class="n">params</span><span class="o">=</span><span class="n">params</span><span class="p">),</span>
+                          <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="n">metamath</span><span class="o">.</span><span class="n">NoiseMatrix</span><span class="p">):</span>
+        <span class="n">N</span> <span class="o">=</span> <span class="n">value</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">N</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">N</span> <span class="k">if</span> <span class="n">N</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">(</span><span class="n">N</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="n">metamath</span><span class="o">.</span><span class="n">NoiseMatrixSM</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">N</span><span class="p">)</span> <span class="o">+</span> <span class="n">value</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">F</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">@</span> <span class="n">value</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">P</span><span class="p">)</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="n">metamath</span><span class="o">.</span><span class="n">WoodburyKernel</span><span class="p">)</span>
+            <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">P</span><span class="p">,</span> <span class="n">metamath</span><span class="o">.</span><span class="n">NoiseMatrix</span><span class="p">)):</span>
+        <span class="n">F</span><span class="p">,</span> <span class="n">P</span> <span class="o">=</span> <span class="n">value</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">F</span><span class="p">),</span> <span class="n">value</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">P</span><span class="o">.</span><span class="n">N</span><span class="p">)</span>
+        <span class="n">FP</span> <span class="o">=</span> <span class="n">F</span> <span class="o">*</span> <span class="n">P</span> <span class="k">if</span> <span class="n">P</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="n">F</span> <span class="o">@</span> <span class="n">P</span>
+        <span class="k">return</span> <span class="n">_kernel_diagonal</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">N</span><span class="p">,</span> <span class="n">params</span><span class="p">)</span> <span class="o">+</span> <span class="p">(</span><span class="n">FP</span> <span class="o">*</span> <span class="n">F</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
+        <span class="sa">f</span><span class="s2">"the covariance diagonal is not implemented for a "</span>
+        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">kernel</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="reference_noise">
@@ -1010,7 +1056,7 @@
     <span class="n">f</span> <span class="o">=</span> <span class="n">metamatrix</span><span class="o">.</span><span class="n">func</span><span class="p">(</span><span class="n">metamath</span><span class="o">.</span><span class="n">NoiseMatrix</span><span class="p">(</span><span class="n">kh</span><span class="o">.</span><span class="n">jnparray</span><span class="p">(</span><span class="n">n0</span><span class="p">))</span><span class="o">.</span><span class="n">make_solve</span><span class="p">,</span>
                         <span class="n">working</span><span class="o">=</span><span class="n">kh</span><span class="o">.</span><span class="n">bake_dtype</span><span class="p">())</span>
     <span class="k">return</span> <span class="n">_FrozenSolve</span><span class="p">(</span><span class="k">lambda</span> <span class="n">rhs</span><span class="p">:</span> <span class="n">f</span><span class="p">(</span><span class="n">rhs</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="p">{}),</span>
-                        <span class="sa">f</span><span class="s2">"toaerrs diagonal (</span><span class="si">{</span><span class="n">psr</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span></div>
+                        <span class="sa">f</span><span class="s2">"toaerrs diagonal (</span><span class="si">{</span><span class="n">psr</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">)"</span><span class="p">,</span> <span class="k">lambda</span><span class="p">:</span> <span class="n">n0</span><span class="p">)</span></div>
 
 
 
@@ -1034,7 +1080,8 @@
                          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">missing</span><span class="si">}</span><span class="s2">; a frozen reference must pin every "</span>
                          <span class="sa">f</span><span class="s2">"parameter of the kernel it freezes."</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">_FrozenSolve</span><span class="p">(</span><span class="k">lambda</span> <span class="n">rhs</span><span class="p">:</span> <span class="n">f</span><span class="p">(</span><span class="n">rhs</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="n">params0</span><span class="p">),</span>
-                        <span class="n">description</span> <span class="ow">or</span> <span class="sa">f</span><span class="s2">"frozen kernel at </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">params0</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span></div>
+                        <span class="n">description</span> <span class="ow">or</span> <span class="sa">f</span><span class="s2">"frozen kernel at </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">params0</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+                        <span class="k">lambda</span><span class="p">:</span> <span class="n">_kernel_diagonal</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="n">params0</span><span class="p">))</span></div>
 
 
 
@@ -1081,11 +1128,14 @@
 <span class="sd">    `origin_extsignals` (a list of `utils.ExtSignal`, with `psr_slot` naming</span>
 <span class="sd">    this pulsar's row) subtracts those deterministic signals from the</span>
 <span class="sd">    reference residual, so mu follows their parameters; ldJ is unchanged.</span>
+
+<span class="sd">    `softclip` (`{block name: zmax}`) bounds mu on those blocks to</span>
+<span class="sd">    `zmax * tanh(mu / zmax)`; like any translation it leaves ldJ unchanged.</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">blocks</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">reference_noise</span><span class="p">,</span> <span class="n">reference_residual</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
                  <span class="n">origin</span><span class="o">=</span><span class="s2">"conditional_mode"</span><span class="p">,</span> <span class="n">origin_extsignals</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-                 <span class="n">psr_slot</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+                 <span class="n">psr_slot</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">softclip</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">_kernels</span><span class="o">.</span><span class="n">require_metamath</span><span class="p">(</span><span class="s2">"Transport"</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="n">origin</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ORIGINS</span><span class="p">:</span>
@@ -1095,6 +1145,10 @@
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s1">'origin_extsignals requires origin="conditional_mode": it '</span>
                 <span class="s1">'moves the translation, which is zero under origin="zero"'</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">origin</span> <span class="o">==</span> <span class="s2">"zero"</span> <span class="ow">and</span> <span class="n">softclip</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s1">'softclip requires origin="conditional_mode": it clamps the '</span>
+                <span class="s1">'translation, which is zero under origin="zero"'</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">origin</span> <span class="o">=</span> <span class="n">origin</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span> <span class="o">=</span> <span class="n">blocks</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">blocks</span><span class="p">)</span>
@@ -1125,10 +1179,25 @@
             <span class="n">column</span> <span class="o">+=</span> <span class="n">k</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">dimension</span> <span class="o">=</span> <span class="n">column</span>
 
+        <span class="c1"># (block name, slice, zmax)</span>
+        <span class="n">slices</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">((</span><span class="n">b</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">blocks</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">slices</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">blocks</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"duplicate block name among "</span>
+                             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="p">[</span><span class="n">b</span><span class="o">.</span><span class="n">name</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">blocks</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_softclip</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">zmax</span> <span class="ow">in</span> <span class="p">(</span><span class="n">softclip</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">slices</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"softclip names unknown block </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">; "</span>
+                                 <span class="sa">f</span><span class="s2">"blocks: </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">slices</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">zmax</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"softclip[</span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">]=</span><span class="si">{</span><span class="n">zmax</span><span class="si">!r}</span><span class="s2"> must be positive"</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_softclip</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">name</span><span class="p">,</span> <span class="n">slices</span><span class="p">[</span><span class="n">name</span><span class="p">],</span> <span class="nb">float</span><span class="p">(</span><span class="n">zmax</span><span class="p">)))</span>
+
         <span class="c1"># bake G0 (and b0, E0 below) once</span>
         <span class="n">W</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">F</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">blocks</span><span class="p">],</span>
                            <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_W</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">W</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reference_noise</span> <span class="o">=</span> <span class="n">reference_noise</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_reference_description</span> <span class="o">=</span> <span class="n">reference_noise</span><span class="o">.</span><span class="n">description</span>
         <span class="n">N0mW</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">reference_noise</span><span class="o">.</span><span class="n">solve</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_W</span><span class="p">)[</span><span class="mi">0</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">N0mW</span><span class="p">)):</span>
@@ -1190,7 +1259,10 @@
             <span class="n">rhs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_b0</span>
             <span class="k">for</span> <span class="n">E0</span><span class="p">,</span> <span class="n">coeffs</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span><span class="p">:</span>
                 <span class="n">rhs</span> <span class="o">=</span> <span class="n">rhs</span> <span class="o">-</span> <span class="n">E0</span> <span class="o">@</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">coeffs</span><span class="p">(</span><span class="n">params</span><span class="p">))[</span><span class="n">slot</span><span class="p">]</span>
-            <span class="n">q</span> <span class="o">=</span> <span class="n">q</span> <span class="o">+</span> <span class="n">kh</span><span class="o">.</span><span class="n">jsp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cho_solve</span><span class="p">(</span><span class="n">cf</span><span class="p">,</span> <span class="n">rhs</span><span class="p">)</span>
+            <span class="n">mu</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jsp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cho_solve</span><span class="p">(</span><span class="n">cf</span><span class="p">,</span> <span class="n">rhs</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">sli</span><span class="p">,</span> <span class="n">zmax</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_softclip</span><span class="p">:</span>
+                <span class="n">mu</span> <span class="o">=</span> <span class="n">mu</span><span class="o">.</span><span class="n">at</span><span class="p">[</span><span class="n">sli</span><span class="p">]</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">zmax</span> <span class="o">*</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">tanh</span><span class="p">(</span><span class="n">mu</span><span class="p">[</span><span class="n">sli</span><span class="p">]</span> <span class="o">/</span> <span class="n">zmax</span><span class="p">))</span>
+            <span class="n">q</span> <span class="o">=</span> <span class="n">q</span> <span class="o">+</span> <span class="n">mu</span>
         <span class="k">return</span> <span class="n">q</span><span class="p">,</span> <span class="n">ldJ</span></div>
 
 
@@ -1199,6 +1271,21 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">split</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">q</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""{coefficient key: q[slice]}, in self.index order."""</span>
         <span class="k">return</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">q</span><span class="p">[</span><span class="n">sli</span><span class="p">]</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">sli</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span></div>
+
+
+<div class="viewcode-block" id="Transport.reference_noise_quadratic">
+<a class="viewcode-back" href="../../api/transport.html#discovery.transport.Transport.reference_noise_quadratic">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">reference_noise_quadratic</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">vector</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""vector^T N0^-1 vector under the frozen reference noise."""</span>
+        <span class="n">vector</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">vector</span> <span class="o">@</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reference_noise</span><span class="o">.</span><span class="n">solve</span><span class="p">(</span><span class="n">vector</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span></div>
+
+
+<div class="viewcode-block" id="Transport.reference_noise_standard_deviation">
+<a class="viewcode-back" href="../../api/transport.html#discovery.transport.Transport.reference_noise_standard_deviation">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">reference_noise_standard_deviation</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""sqrt(diag(N0)), per TOA."""</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_reference_noise</span><span class="o">.</span><span class="n">diagonal</span><span class="p">())</span></div>
 
 
 <div class="viewcode-block" id="Transport.validate">
@@ -1253,6 +1340,8 @@
         <span class="p">}</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span><span class="p">:</span>
             <span class="n">out</span><span class="p">[</span><span class="s2">"origin_extsignals"</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="o">*</span><span class="n">_</span><span class="p">,</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span><span class="p">]</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_softclip</span><span class="p">:</span>
+            <span class="n">out</span><span class="p">[</span><span class="s2">"softclip"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">zmax</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">zmax</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_softclip</span><span class="p">}</span>
         <span class="k">if</span> <span class="n">params</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">noise_solve</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"diagnostics(noise_solve=...) requires params"</span><span class="p">)</span>
@@ -1275,6 +1364,94 @@
                 <span class="n">metric_eig_min</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">eig</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span> <span class="n">metric_eig_max</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">eig</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]))</span>
         <span class="k">return</span> <span class="n">out</span></div>
 </div>
+
+
+
+<div class="viewcode-block" id="MarginalTransport">
+<a class="viewcode-back" href="../../api/transport.html#discovery.transport.MarginalTransport">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">MarginalTransport</span><span class="p">(</span><span class="n">Transport</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Live-kernel transport of one block  xi -&gt; (q, ldJ).</span>
+
+<span class="sd">    As `Transport`, with the frozen N0 replaced by the covariance C(params)</span>
+<span class="sd">    of `kernel`, a metamath Woodbury stack such as `PulsarLikelihood.N`:</span>
+
+<span class="sd">        A(params) = W^T C^-1 W + diag(p(params)),   mu = A^-1 W^T C^-1 y.</span>
+
+<span class="sd">    The GPs folded into `kernel` are thereby marginalized, and only the</span>
+<span class="sd">    block's coefficients are transported. `y` is a fixed residual.</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">kernel</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">origin</span><span class="o">=</span><span class="s2">"conditional_mode"</span><span class="p">):</span>
+        <span class="n">_kernels</span><span class="o">.</span><span class="n">require_metamath</span><span class="p">(</span><span class="s2">"MarginalTransport"</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">origin</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ORIGINS</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"MarginalTransport: origin must be one of "</span>
+                             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">ORIGINS</span><span class="p">)</span><span class="si">}</span><span class="s2">; got </span><span class="si">{</span><span class="n">origin</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="s2">"make_kernelsolve"</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"MarginalTransport: expected a metamath Woodbury kernel "</span>
+                <span class="sa">f</span><span class="s2">"exposing make_kernelsolve, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">kernel</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">y</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">y</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">block</span><span class="o">.</span><span class="n">F</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">1</span><span class="p">]:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"y has shape </span><span class="si">{</span><span class="n">y</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">; expected "</span>
+                             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">block</span><span class="o">.</span><span class="n">F</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">1</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">origin</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">origin</span><span class="p">,</span> <span class="p">[</span><span class="n">block</span><span class="p">],</span> <span class="nb">dict</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">dimension</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">F</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_W</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">F</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_kernel</span> <span class="o">=</span> <span class="n">kernel</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_reference_description</span> <span class="o">=</span> <span class="s2">"live_kernel"</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_extsignals</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_softclip</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+
+        <span class="c1"># params -&gt; (W^T C^-1 y, W^T C^-1 W), and the live C^-1</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_kernelsolve</span> <span class="o">=</span> <span class="n">kernel</span><span class="o">.</span><span class="n">make_kernelsolve</span><span class="p">(</span>
+            <span class="n">_as_bake</span><span class="p">(</span><span class="n">y</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">_W</span><span class="p">,</span> <span class="n">working</span><span class="o">=</span><span class="n">kh</span><span class="o">.</span><span class="n">bake_dtype</span><span class="p">())</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_solve</span> <span class="o">=</span> <span class="n">metamatrix</span><span class="o">.</span><span class="n">func</span><span class="p">(</span><span class="n">kernel</span><span class="o">.</span><span class="n">make_solve</span><span class="p">,</span> <span class="n">working</span><span class="o">=</span><span class="n">kh</span><span class="o">.</span><span class="n">bake_dtype</span><span class="p">())</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">params</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">({</span><span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">_kernelsolve</span><span class="o">.</span><span class="n">params</span><span class="p">,</span>
+                              <span class="o">*</span><span class="n">block</span><span class="o">.</span><span class="n">conditioner_precision</span><span class="o">.</span><span class="n">params</span><span class="p">})</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_system</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+        <span class="n">b</span><span class="p">,</span> <span class="n">G</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_kernelsolve</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+        <span class="n">pinv</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_precision</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+        <span class="n">i1</span><span class="p">,</span> <span class="n">i2</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">diag_indices</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">kh</span><span class="o">.</span><span class="n">jsp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cho_factor</span><span class="p">(</span><span class="n">G</span><span class="o">.</span><span class="n">at</span><span class="p">[</span><span class="n">i1</span><span class="p">,</span> <span class="n">i2</span><span class="p">]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">pinv</span><span class="p">),</span> <span class="n">lower</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">pinv</span><span class="p">,</span> <span class="n">b</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_factor</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_system</span><span class="p">(</span><span class="n">params</span><span class="p">)[:</span><span class="mi">2</span><span class="p">]</span>
+
+<div class="viewcode-block" id="MarginalTransport.apply">
+<a class="viewcode-back" href="../../api/transport.html#discovery.transport.MarginalTransport.apply">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">apply</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">xi</span><span class="p">):</span>
+        <span class="n">cf</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_system</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+        <span class="n">q</span> <span class="o">=</span> <span class="n">kh</span><span class="o">.</span><span class="n">jsp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">solve_triangular</span><span class="p">(</span><span class="n">cf</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">xi</span><span class="p">,</span> <span class="n">trans</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">lower</span><span class="o">=</span><span class="n">cf</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+        <span class="n">ldJ</span> <span class="o">=</span> <span class="o">-</span><span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">kh</span><span class="o">.</span><span class="n">jnp</span><span class="o">.</span><span class="n">diag</span><span class="p">(</span><span class="n">cf</span><span class="p">[</span><span class="mi">0</span><span class="p">])))</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">origin</span> <span class="o">==</span> <span class="s2">"conditional_mode"</span><span class="p">:</span>
+            <span class="n">q</span> <span class="o">=</span> <span class="n">q</span> <span class="o">+</span> <span class="n">kh</span><span class="o">.</span><span class="n">jsp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cho_solve</span><span class="p">(</span><span class="n">cf</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">q</span><span class="p">,</span> <span class="n">ldJ</span></div>
+
+
+<div class="viewcode-block" id="MarginalTransport.live_kernel_quadratic">
+<a class="viewcode-back" href="../../api/transport.html#discovery.transport.MarginalTransport.live_kernel_quadratic">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">live_kernel_quadratic</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">vector</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""vector^T C(params)^-1 vector under the live kernel."""</span>
+        <span class="n">vector</span> <span class="o">=</span> <span class="n">_as_bake</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">vector</span> <span class="o">@</span> <span class="bp">self</span><span class="o">.</span><span class="n">_solve</span><span class="p">(</span><span class="n">vector</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="n">params</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span></div>
+
+
+<div class="viewcode-block" id="MarginalTransport.live_kernel_standard_deviation">
+<a class="viewcode-back" href="../../api/transport.html#discovery.transport.MarginalTransport.live_kernel_standard_deviation">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">live_kernel_standard_deviation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""sqrt(diag(C(params))), per TOA."""</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">_kernel_diagonal</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_kernel</span><span class="p">,</span> <span class="n">params</span><span class="p">))</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="marginal_transport">
+<a class="viewcode-back" href="../../api/transport.html#discovery.transport.marginal_transport">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">marginal_transport</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">origin</span><span class="o">=</span><span class="s2">"conditional_mode"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Build a `MarginalTransport`."""</span>
+    <span class="k">return</span> <span class="n">MarginalTransport</span><span class="p">(</span><span class="n">kernel</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">origin</span><span class="o">=</span><span class="n">origin</span><span class="p">)</span></div>
 
 
 
@@ -1346,8 +1523,8 @@
 <span class="sd">    coefficients.</span>
 
 <span class="sd">    The transports must have equal dimension k (the array coefficient</span>
-<span class="sd">    contract is rectangular), a common origin, and either no ExtSignal</span>
-<span class="sd">    origins or the same ones on every pulsar.</span>
+<span class="sd">    contract is rectangular), a common origin, no softclip, and either no</span>
+<span class="sd">    ExtSignal origins or the same ones on every pulsar.</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">transports</span><span class="p">):</span>
@@ -1363,6 +1540,8 @@
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">"ArrayTransport requires all-or-none origin (a mixed origin "</span>
                 <span class="s2">"would shift some pulsars and not others)"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">_softclip</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">transports</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"ArrayTransport does not support softclip"</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">npsr</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dimension</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">transports</span><span class="p">),</span> <span class="n">dims</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">origin</span> <span class="o">=</span> <span class="n">transports</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">origin</span>
