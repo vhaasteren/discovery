@@ -890,7 +890,7 @@ three-way equality is the “parity”; the builder is just the vehicle.</p></li
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ExtSignal</span></code> (CW)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">makecw_extsignal</span></code></p></td>
 <td><p>✅ (marker in <code class="docutils literal notranslate"><span class="pre">utils</span></code>)</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">extsignal_cw</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">extsignal_cw</span></code>; <code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw</span></code>, <code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw_global_hd</span></code> (<code class="docutils literal notranslate"><span class="pre">clogL</span></code> at equal coefficients, see below)</p></td>
 <td><p>✅</p></td>
 </tr>
 </tbody>
@@ -937,9 +937,41 @@ code that goes with <code class="docutils literal notranslate"><span class="pre"
 <ul class="simple">
 <li><p>decentered common red noise) was built under both kernel modes via
 <code class="docutils literal notranslate"><span class="pre">ds.config(kernels=...)</span></code> and its <code class="docutils literal notranslate"><span class="pre">clogL</span></code>/<code class="docutils literal notranslate"><span class="pre">logL</span></code> compared at the notebook’s
-fixed test point. The recorded values are in
-<code class="docutils literal notranslate"><span class="pre">dev_architecture/metamatrix/phase3_coverage.md</span></code>; they have not been
-re-measured since. The notebook’s NUTS sampling cells were not run.</p></li>
+fixed test point. The values recorded then:</p></li>
+</ul>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">clogL</span>  <span class="n">matrix</span><span class="o">=</span><span class="mf">840535.522183</span>  <span class="n">metamath</span><span class="o">=</span><span class="mf">840535.522183</span>  <span class="n">diff</span><span class="o">=</span><span class="mf">5.8e-10</span>
+<span class="n">logL</span>   <span class="n">matrix</span><span class="o">=</span><span class="mf">840636.442313</span>  <span class="n">metamath</span><span class="o">=</span><span class="mf">840636.442313</span>  <span class="n">diff</span><span class="o">=</span><span class="mf">5.8e-10</span>
+</pre></div>
+</div>
+<p>They have not been re-measured since. The <code class="docutils literal notranslate"><span class="pre">clogL</span></code> figure predates the
+transport and was taken at equal whitened <code class="docutils literal notranslate"><span class="pre">xi</span></code>, which the two paths no longer
+share (next section). The notebook’s NUTS sampling cells were not run.</p>
+</section>
+<section id="decentering-with-an-extsignal-parity-at-equal-coefficients">
+<h2>Decentering with an ExtSignal: parity at equal coefficients<a class="headerlink" href="#decentering-with-an-extsignal-parity-at-equal-coefficients" title="Link to this heading">#</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> and <code class="docutils literal notranslate"><span class="pre">extsignals=[...]</span></code> the two paths use different
+whitened coordinates: the <code class="docutils literal notranslate"><span class="pre">likelihood.py</span></code> closure whitens about
+<code class="docutils literal notranslate"><span class="pre">A⁻¹FᵀN⁻¹y</span></code>, the metamath transport about <code class="docutils literal notranslate"><span class="pre">A⁻¹FᵀN⁻¹(y</span> <span class="pre">−</span> <span class="pre">F_ext</span> <span class="pre">c_ext)</span></code>, the
+conditional mode given the ExtSignal. Both are exact charts of the same
+density over the coefficients <code class="docutils literal notranslate"><span class="pre">c</span></code>, so <code class="docutils literal notranslate"><span class="pre">logL</span></code> agrees, but <code class="docutils literal notranslate"><span class="pre">clogL</span></code> at the same
+whitened <code class="docutils literal notranslate"><span class="pre">xi</span></code> does not. <code class="docutils literal notranslate"><span class="pre">test_array.py::test_clogL_decenter_extsignal_equal_coefficients</span></code>
+therefore compares <code class="docutils literal notranslate"><span class="pre">clogL</span></code> where both paths reach the same <code class="docutils literal notranslate"><span class="pre">c</span></code>, on the recipes
+<code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw</span></code> and <code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw_global_hd</span></code>; the
+<code class="docutils literal notranslate"><span class="pre">mh_patched</span></code> route keeps the closure’s origin and is compared at equal <code class="docutils literal notranslate"><span class="pre">xi</span></code>.
+Whitened samples from one path cannot be replayed on the other; <code class="docutils literal notranslate"><span class="pre">c</span></code> and the
+hyperparameters can.</p>
+</section>
+<section id="outside-the-parity-suite">
+<h2>Outside the parity suite<a class="headerlink" href="#outside-the-parity-suite" title="Link to this heading">#</a></h2>
+<ul class="simple">
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">cglogL</span></code>.</strong> Not compared. On the metamath path it raises
+<code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code>.</p></li>
+<li><p><strong>Performance.</strong> The suite checks values, not speed.</p></li>
+<li><p><strong>GPU and float32.</strong> <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/conftest.py</span></code> enables x64; the
+comparisons are not run on GPU. Single precision has its own tests under
+<code class="docutils literal notranslate"><span class="pre">tests/single_precision/</span></code>.</p></li>
+<li><p><strong>Samplers.</strong> The numpyro samplers call <code class="docutils literal notranslate"><span class="pre">logL</span></code>/<code class="docutils literal notranslate"><span class="pre">clogL</span></code>, which are compared;
+no end-to-end sampling run is compared between the two paths.</p></li>
 </ul>
 </section>
 <section id="result">
@@ -1002,6 +1034,8 @@ metamath path, so the oracle may be deleted when the legacy path is removed.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#coverage-table">Coverage table</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#gaps-found-and-disposition">Gaps found and disposition</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#integration-check-cw-extsignal-example-ipynb">Integration check — <code class="docutils literal notranslate"><span class="pre">cw_extsignal_example.ipynb</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#decentering-with-an-extsignal-parity-at-equal-coefficients">Decentering with an ExtSignal: parity at equal coefficients</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#outside-the-parity-suite">Outside the parity suite</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#result">Result</a></li>
 </ul>
   </nav></div>

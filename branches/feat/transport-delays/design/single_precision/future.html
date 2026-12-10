@@ -883,6 +883,13 @@ outer cross-term <code class="docutils literal notranslate"><span class="pre">ch
 float64 fused path (see <code class="docutils literal notranslate"><span class="pre">tests/single_precision/</span></code>); pairs naturally with item 1
 (configurable pin set) so the outer-pin policy is a knob, not hardcoded.</p>
 </section>
+<section id="re-measure-scaling-and-the-gpu-floor">
+<h2>4. Re-measure scaling and the GPU floor<a class="headerlink" href="#re-measure-scaling-and-the-gpu-floor" title="Link to this heading">#</a></h2>
+<p><strong>What.</strong> The precision and cost figures quoted in the user guide come from a
+12-pulsar HD model. Still open: repeating the measurement at 45 and 67 pulsars
+on GPU, and checking whether <code class="docutils literal notranslate"><span class="pre">jax_default_matmul_precision='highest'</span></code> removes
+the TF32 floor (~1e-2) of the reference+delta float32 path on GPU.</p>
+</section>
 <section id="add-future-items-below-as-they-come-up">
 <h2>(add future items below as they come up)<a class="headerlink" href="#add-future-items-below-as-they-come-up" title="Link to this heading">#</a></h2>
 </section>
@@ -938,6 +945,7 @@ float64 fused path (see <code class="docutils literal notranslate"><span class="
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#configurable-pin-set">1. Configurable pin set</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#unify-the-two-paths-make-the-reference-impotent-when-none-is-supplied">2. Unify the two paths — make the reference “impotent” when none is supplied</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pin-the-outer-increment-assembly-to-f64-tighten-the-hd-floor-3-decades">3. Pin the outer increment-assembly to f64 (tighten the HD floor ~3 decades)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#re-measure-scaling-and-the-gpu-floor">4. Re-measure scaling and the GPU floor</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#add-future-items-below-as-they-come-up">(add future items below as they come up)</a></li>
 </ul>
   </nav></div>

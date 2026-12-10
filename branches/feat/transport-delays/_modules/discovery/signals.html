@@ -998,7 +998,7 @@
     <span class="c1"># `project=True` marks this improper GP to be marginalized by orthogonal</span>
     <span class="c1"># projection (the exact flat-prior limit) rather than by feeding its huge</span>
     <span class="c1"># prior variance through the Woodbury solve -- the float32-safe path. See</span>
-    <span class="c1"># dev_architecture/single_precision/docs/adr/0004-timing-model-projection.md.</span>
+    <span class="c1"># docs/design/single_precision/adr/0004-timing-model-projection.md.</span>
     <span class="c1"># Off by default, so existing models are byte-identical.</span>
     <span class="n">gp</span><span class="o">.</span><span class="n">project</span> <span class="o">=</span> <span class="n">project</span>
 
