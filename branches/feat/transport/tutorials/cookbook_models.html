@@ -685,7 +685,10 @@
 <tr><td style="text-align:left"><a href="#recipe-decenter_intrinsic_rn_global_hd"><code>decenter_intrinsic_rn_global_hd</code></a></td><td style="text-align:left">Decentered intrinsic red noise + HD global GP (decentered sampling of the full model).</td></tr>
 <tr><td style="text-align:left"><a href="#recipe-means_on_commongp"><code>means_on_commongp</code></a></td><td style="text-align:left">An (intrinsic-RN) common GP with a non-zero prior mean supplied by a `means` callable.</td></tr>
 <tr><td style="text-align:left"><a href="#recipe-extsignal_cw"><code>extsignal_cw</code></a></td><td style="text-align:left">Intrinsic red noise plus a continuous-wave deterministic signal on its own basis.</td></tr>
-</tbody></table></div></div>
+<tr><td style="text-align:left"><a href="#recipe-decenter_extsignal_cw"><code>decenter_extsignal_cw</code></a></td><td style="text-align:left">Decentered intrinsic red noise plus a continuous-wave ExtSignal.</td></tr>
+<tr><td style="text-align:left"><a href="#recipe-decenter_extsignal_cw_global_hd"><code>decenter_extsignal_cw_global_hd</code></a></td><td style="text-align:left">Decentered intrinsic red noise plus HD global GP and a continuous-wave ExtSignal.</td></tr>
+</tbody></table>
+</div></div>
 </div>
 </section>
 <section id="building-blocks-shared-helpers">
@@ -1264,6 +1267,56 @@
 </ul>
 <ul class="simple">
 <li><p>log-likelihood at a random draw: <code class="docutils literal notranslate"><span class="pre">472034.430</span></code></p></li>
+</ul>
+<p><a id="recipe-decenter_extsignal_cw"></a></p>
+<p class="rubric" id="decenter-extsignal-cw"><code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw</span></code></p>
+<p>Decentered intrinsic red noise plus a continuous-wave ExtSignal.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">decenter_extsignal_cw</span><span class="p">(</span><span class="n">psrs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Decentered intrinsic red noise plus a continuous-wave ExtSignal."""</span>
+    <span class="n">T</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">getspan</span><span class="p">(</span><span class="n">psrs</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">ds</span><span class="o">.</span><span class="n">ArrayLikelihood</span><span class="p">(</span>
+        <span class="p">[</span><span class="n">_psl_skeleton</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">psrs</span><span class="p">],</span>
+        <span class="n">commongp</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">makecommongp_fourier</span><span class="p">(</span><span class="n">psrs</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">powerlaw</span><span class="p">,</span> <span class="n">components</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
+                                         <span class="n">T</span><span class="o">=</span><span class="n">T</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"rednoise"</span><span class="p">),</span>
+        <span class="n">decenter</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">extsignals</span><span class="o">=</span><span class="p">[</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">makecw_extsignal</span><span class="p">(</span><span class="n">psrs</span><span class="p">,</span> <span class="n">components</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">T</span><span class="o">=</span><span class="n">T</span><span class="p">,</span> <span class="n">pulsarterm</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"cw"</span><span class="p">),</span>
+        <span class="p">],</span>
+    <span class="p">)</span>
+
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>sampled (hyper)parameters</strong> (6): <code class="docutils literal notranslate"><span class="pre">B1855+09_rednoise_gamma</span></code>, <code class="docutils literal notranslate"><span class="pre">B1855+09_rednoise_log10_A</span></code>, <code class="docutils literal notranslate"><span class="pre">B1937+21_rednoise_gamma</span></code>, <code class="docutils literal notranslate"><span class="pre">B1937+21_rednoise_log10_A</span></code>, <code class="docutils literal notranslate"><span class="pre">B1953+29_rednoise_gamma</span></code>, <code class="docutils literal notranslate"><span class="pre">B1953+29_rednoise_log10_A</span></code></p></li>
+</ul>
+<ul class="simple">
+<li><p>log-likelihood at a random draw: <code class="docutils literal notranslate"><span class="pre">472035.227</span></code></p></li>
+</ul>
+<p><a id="recipe-decenter_extsignal_cw_global_hd"></a></p>
+<p class="rubric" id="decenter-extsignal-cw-global-hd"><code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw_global_hd</span></code></p>
+<p>Decentered intrinsic red noise plus HD global GP and a continuous-wave ExtSignal.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">decenter_extsignal_cw_global_hd</span><span class="p">(</span><span class="n">psrs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Decentered intrinsic red noise plus HD global GP and a continuous-wave ExtSignal."""</span>
+    <span class="n">T</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">getspan</span><span class="p">(</span><span class="n">psrs</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">ds</span><span class="o">.</span><span class="n">ArrayLikelihood</span><span class="p">(</span>
+        <span class="p">[</span><span class="n">_psl_skeleton</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">psrs</span><span class="p">],</span>
+        <span class="n">commongp</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">makecommongp_fourier</span><span class="p">(</span><span class="n">psrs</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">powerlaw</span><span class="p">,</span> <span class="n">components</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
+                                         <span class="n">T</span><span class="o">=</span><span class="n">T</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"rednoise"</span><span class="p">),</span>
+        <span class="n">globalgp</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">makeglobalgp_fourier</span><span class="p">(</span><span class="n">psrs</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">powerlaw</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">hd_orf</span><span class="p">,</span>
+                                         <span class="n">components</span><span class="o">=</span><span class="mi">14</span><span class="p">,</span> <span class="n">T</span><span class="o">=</span><span class="n">T</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"gw"</span><span class="p">),</span>
+        <span class="n">decenter</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">extsignals</span><span class="o">=</span><span class="p">[</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">makecw_extsignal</span><span class="p">(</span><span class="n">psrs</span><span class="p">,</span> <span class="n">components</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">T</span><span class="o">=</span><span class="n">T</span><span class="p">,</span> <span class="n">pulsarterm</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"cw"</span><span class="p">),</span>
+        <span class="p">],</span>
+    <span class="p">)</span>
+
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>sampled (hyper)parameters</strong> (8): <code class="docutils literal notranslate"><span class="pre">B1855+09_rednoise_gamma</span></code>, <code class="docutils literal notranslate"><span class="pre">B1855+09_rednoise_log10_A</span></code>, <code class="docutils literal notranslate"><span class="pre">B1937+21_rednoise_gamma</span></code>, <code class="docutils literal notranslate"><span class="pre">B1937+21_rednoise_log10_A</span></code>, <code class="docutils literal notranslate"><span class="pre">B1953+29_rednoise_gamma</span></code>, <code class="docutils literal notranslate"><span class="pre">B1953+29_rednoise_log10_A</span></code>, <code class="docutils literal notranslate"><span class="pre">gw_gamma</span></code>, <code class="docutils literal notranslate"><span class="pre">gw_log10_A</span></code></p></li>
+</ul>
+<ul class="simple">
+<li><p>log-likelihood at a random draw: <code class="docutils literal notranslate"><span class="pre">473694.373</span></code></p></li>
 </ul>
 </div>
 </div>

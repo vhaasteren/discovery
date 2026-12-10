@@ -670,6 +670,7 @@
 <h2>Build the model<a class="headerlink" href="#build-the-model" title="Link to this heading">#</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">makecw_extsignal</span></code> builds the CW on its own Fourier basis with <code class="docutils literal notranslate"><span class="pre">n_cw</span></code> components. We choose <code class="docutils literal notranslate"><span class="pre">n_cw</span></code> larger than the red-noise (<code class="docutils literal notranslate"><span class="pre">n_rn</span></code>) and GWB (<code class="docutils literal notranslate"><span class="pre">n_gw</span></code>) component counts so the CW basis reaches higher frequencies.</p>
 <p>The rest is a standard <code class="docutils literal notranslate"><span class="pre">ArrayLikelihood</span></code>: a <code class="docutils literal notranslate"><span class="pre">commongp</span></code> for per-pulsar red noise, a <code class="docutils literal notranslate"><span class="pre">globalgp</span></code> for the HD-correlated background, and <code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> for whitened-frame sampling. The CW is wired in with <code class="docutils literal notranslate"><span class="pre">extsignals=[cw]</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> also subtracts the CW from the Fourier centering mean, so the whitened coefficients stay approximately standard normal when the CW is present.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">n_rn</span> <span class="o">=</span> <span class="mi">30</span>   <span class="c1"># red-noise Fourier components</span>
@@ -777,57 +778,6 @@ an SVG of the top-level graph.</p>
 </pre></div>
 </div>
 </div>
-<div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>## graph
-coeffs: func = &lt;function VectorWoodburyKernel.make_kernelproduct_gpcomponent.&lt;locals&gt;._coeffs at 0x43cd40680&gt;
-means: const = 0.0
-ext_coeffs_0: func = &lt;function make_extsignal_fourier.&lt;locals&gt;.coeffs at 0x377f39260&gt;
-n47: const = array(5, 88)
-n48: const = array(5, 88, 88)
-n49: node(coeffs) = coeffs[0]
-n50: node(coeffs) = coeffs[1]
-n51: node(n49, means) = n49 - means
-prior_n52: graph = subgraph prior_n52[5dd1]
-n52: node(prior_n52, n51) = prior(n51)
-n53: node(n49, n48) = c.T @ FtNmF @ c
-n54: node(n49, n47) = sum(c * NmFty)
-n55: const = array()
-n56: node(n55, n54) = n55 + n54
-n57: node(n53) = 0.5 * n53
-n58: node(n56, n57) = n56 - n57
-n59: const = array()
-n60: node(n58, n59) = n58 - n59
-n61: node(n60, n52) = n60 + n52
-n62: node(n61, n50) = n61 + n50
-n78: const = array(5, 120)
-n89: const = array(5, 88, 120)
-n100: const = array(5, 120, 120)
-n101: node(ext_coeffs_0, n78) = sum(ccw * FcwNmy)
-n102: node(n49, n89, ext_coeffs_0) = c.T @ FtNmFcw @ ccw
-n103: node(ext_coeffs_0, n100) = ccw.T @ FcwtNmFcw @ ccw
-n104: node(n62, n101) = n62 + n101
-n105: node(n104, n102) = n104 - n102
-n106: node(n103) = 0.5 * n103
-logp: node(n105, n106) = n105 - n106
-staged: node(logp, n49) = pair(logp, n49)
-# total array constants: 164562 elements
-
-## subgraph prior_n52[5dd1]
-c_for_prior: arg
-gp0_phiN: func = &lt;function makecommongp_fourier.&lt;locals&gt;.priorfunc at 0x377f3bec0&gt;
-n0: node(c_for_prior) = c_for_prior[:,0:60]
-n1: node(n0, gp0_phiN) = gp0 diag logprior
-gp1_phiN: func = &lt;function makeglobalgp_fourier.&lt;locals&gt;.priorfunc at 0x377f3ca40&gt;
-n2: node(c_for_prior) = c_for_prior[:,60:88]
-n3: node(n2, gp1_phiN) = gp1 dense logprior
-logpr: node(n1, n3) = n1 + n3
-# total array constants: 0 elements
-</pre></div>
-</div>
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>164562
-</pre></div>
-</div>
-</div>
 </div>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
@@ -836,14 +786,11 @@ logpr: node(n1, n3) = n1 + n3
 </pre></div>
 </div>
 </div>
-<div class="cell_output docutils container">
-<img alt="../_images/392871f773c0150aa8767f1ab207d8c911b2444d6149a51702993d6dbf257b9a.svg" src="../_images/392871f773c0150aa8767f1ab207d8c911b2444d6149a51702993d6dbf257b9a.svg" />
-</div>
 </div>
 </section>
 <section id="evaluate-the-coefficient-likelihood">
 <h2>Evaluate the coefficient likelihood<a class="headerlink" href="#evaluate-the-coefficient-likelihood" title="Link to this heading">#</a></h2>
-<p>With <code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> the quantity we sample is <code class="docutils literal notranslate"><span class="pre">clogL</span></code> – the <em>coefficient</em> likelihood, a function of the GP hyperparameters, the whitened GP coefficients, and the CW parameters. The CW enters <code class="docutils literal notranslate"><span class="pre">clogL</span></code> through GP-CW cross-terms; its parameters never touch the GP prior.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> the quantity we sample is <code class="docutils literal notranslate"><span class="pre">clogL</span></code> – the <em>coefficient</em> likelihood, a function of the GP hyperparameters, the whitened GP coefficients, and the CW parameters. The CW enters <code class="docutils literal notranslate"><span class="pre">clogL</span></code> through GP-CW cross-terms and through the decentering mean (physical Fourier coefficients are centered on the CW-subtracted residual). The CW coefficients have no GP prior of their own; after reparameterization the GP-prior term can still depend on CW parameters indirectly because they shift those physical coefficients.</p>
 <p>Here is a single evaluation at a test point, just to confirm the model is wired up. We draw the hyperparameters from their priors, the whitened (decentered) GP coefficients as unit normals, and fix the CW at a non-degenerate point.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
@@ -876,53 +823,10 @@ logpr: node(n1, n3) = n1 + n3
 </pre></div>
 </div>
 </div>
-<div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>clogL at test point = 885499.2601169792
-</pre></div>
-</div>
-</div>
 </div>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">model</span><span class="o">.</span><span class="n">clogL</span><span class="o">.</span><span class="n">params</span>
-</pre></div>
-</div>
-</div>
-<div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>['B1855+09_cw_phi_psr',
- 'B1855+09_gw_coefficients(28)',
- 'B1855+09_red_noise_coefficients(60)',
- 'B1855+09_red_noise_gamma',
- 'B1855+09_red_noise_log10_A',
- 'B1937+21_cw_phi_psr',
- 'B1937+21_gw_coefficients(28)',
- 'B1937+21_red_noise_coefficients(60)',
- 'B1937+21_red_noise_gamma',
- 'B1937+21_red_noise_log10_A',
- 'B1953+29_cw_phi_psr',
- 'B1953+29_gw_coefficients(28)',
- 'B1953+29_red_noise_coefficients(60)',
- 'B1953+29_red_noise_gamma',
- 'B1953+29_red_noise_log10_A',
- 'J0023+0923_cw_phi_psr',
- 'J0023+0923_gw_coefficients(28)',
- 'J0023+0923_red_noise_coefficients(60)',
- 'J0023+0923_red_noise_gamma',
- 'J0023+0923_red_noise_log10_A',
- 'J0030+0451_cw_phi_psr',
- 'J0030+0451_gw_coefficients(28)',
- 'J0030+0451_red_noise_coefficients(60)',
- 'J0030+0451_red_noise_gamma',
- 'J0030+0451_red_noise_log10_A',
- 'cw_cosinc',
- 'cw_log10_f0',
- 'cw_log10_h0',
- 'cw_phi_earth',
- 'cw_psi',
- 'cw_ra',
- 'cw_sindec',
- 'gw_gamma',
- 'gw_log10_A']
 </pre></div>
 </div>
 </div>
@@ -1001,7 +905,7 @@ logpr: node(n1, n3) = n1 + n3
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>sample: 100%|██████████| 400/400 [03:02&lt;00:00,  2.19it/s, 255 steps of size 3.07e-03. acc. prob=0.99]
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>sample: 100%|██████████| 400/400 [03:02&lt;00:00,  2.19it/s, 255 steps of size 3.07e-03. acc. prob=0.99]
 </pre></div>
 </div>
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>                    mean       std    median      5.0%     95.0%     n_eff     r_hat
@@ -1473,7 +1377,7 @@ logpr: node(n1, n3) = n1 + n3
 Number of divergences: 0
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>
 </pre></div>
 </div>
 </div>

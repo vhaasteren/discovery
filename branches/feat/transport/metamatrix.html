@@ -846,6 +846,17 @@ rendered in the <a class="reference internal" href="tutorials/cookbook_models.ht
 and the checked models are the same objects.</p>
 <p>A real-scale check (5 pulsars, CW + HD global + decentered common RN) agrees
 between the two kernel paths to ~1e-9 relative.</p>
+<p><strong>Decentering with an ExtSignal is compared at equal coefficients.</strong> With
+<code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> and <code class="docutils literal notranslate"><span class="pre">extsignals=[...]</span></code> the two paths use different whitened
+coordinates: the <code class="docutils literal notranslate"><span class="pre">matrix.py</span></code> closure whitens about <code class="docutils literal notranslate"><span class="pre">A⁻¹FᵀN⁻¹y</span></code>, the metamath
+transport about <code class="docutils literal notranslate"><span class="pre">A⁻¹FᵀN⁻¹(y</span> <span class="pre">−</span> <span class="pre">F_ext</span> <span class="pre">c_ext)</span></code>, the conditional mode given the
+ExtSignal. Both are exact charts of the same density over the coefficients <code class="docutils literal notranslate"><span class="pre">c</span></code>,
+so <code class="docutils literal notranslate"><span class="pre">logL</span></code> agrees, but <code class="docutils literal notranslate"><span class="pre">clogL</span></code> at the same whitened <code class="docutils literal notranslate"><span class="pre">xi</span></code> does not; the tests
+compare <code class="docutils literal notranslate"><span class="pre">clogL</span></code> where both paths reach the same <code class="docutils literal notranslate"><span class="pre">c</span></code>
+(<code class="docutils literal notranslate"><span class="pre">test_clogL_decenter_extsignal_equal_coefficients</span></code>). The real-scale <code class="docutils literal notranslate"><span class="pre">clogL</span></code>
+figure above predates the transport and was taken at equal <code class="docutils literal notranslate"><span class="pre">xi</span></code>. Whitened
+samples from one path cannot be replayed on the other; <code class="docutils literal notranslate"><span class="pre">c</span></code> and the
+hyperparameters can.</p>
 <section id="not-yet-cross-checked">
 <h3>Not yet cross-checked<a class="headerlink" href="#not-yet-cross-checked" title="Link to this heading">#</a></h3>
 <ul class="simple">
@@ -862,6 +873,160 @@ JAX-native; it has now been exercised on GPU (GH200) for the single-precision HD
 benchmark below, but broader GPU coverage of the comparison suite is still pending.</p></li>
 <li><p><strong>Samplers.</strong> The numpyro samplers ride on <code class="docutils literal notranslate"><span class="pre">logL</span></code>/<code class="docutils literal notranslate"><span class="pre">clogL</span></code> (which are checked),
 but no end-to-end sampling comparison has been run.</p></li>
+</ul>
+</section>
+</section>
+<section id="decentering-and-transport">
+<h2>Decentering and transport<a class="headerlink" href="#decentering-and-transport" title="Link to this heading">#</a></h2>
+<p>On the metamath path, <code class="docutils literal notranslate"><span class="pre">ArrayLikelihood(decenter=True)</span></code> builds a
+<code class="docutils literal notranslate"><span class="pre">discovery.transport.ArrayTransport</span></code>: a free-standing reparameterization object
+that <code class="docutils literal notranslate"><span class="pre">clogL</span></code> applies to the sampled GP coefficients before any user <code class="docutils literal notranslate"><span class="pre">transform</span></code>.
+The same kind of object can be built by hand and passed as <code class="docutils literal notranslate"><span class="pre">transport=</span></code>.
+<code class="docutils literal notranslate"><span class="pre">likelihood.py</span></code> (the <code class="docutils literal notranslate"><span class="pre">matrix</span></code> path) keeps its in-likelihood decentering closure
+and has no <code class="docutils literal notranslate"><span class="pre">transport=</span></code> argument.</p>
+<p>Per pulsar, a transport stacks the bases of its blocks into <span class="math notranslate nohighlight">\(W\)</span>, freezes a
+reference noise <span class="math notranslate nohighlight">\(N_0\)</span> and a reference residual <span class="math notranslate nohighlight">\(r_0\)</span>, and reads a conditioner
+precision <span class="math notranslate nohighlight">\(p(\theta)\)</span> from the GP priors:</p>
+<div class="math notranslate nohighlight">
+\[\begin{split}
+\begin{aligned}
+G_0 &amp;= W^\top N_0^{-1} W, \qquad b_0 = W^\top N_0^{-1} r_0 \quad\text{(baked once)},\\
+A(\theta) &amp;= G_0 + \mathrm{diag}\,p(\theta) = L L^\top,\\
+q &amp;= \mu + L^{-\top}\xi, \qquad \mu = A^{-1} b_0, \qquad
+\log\left|\frac{\partial q}{\partial \xi}\right| = -\sum_i \log L_{ii}.
+\end{aligned}
+\end{split}\]</div>
+<p>The sampler sees the whitened <span class="math notranslate nohighlight">\(\xi\)</span>; the likelihood and the prior see the
+coefficients <span class="math notranslate nohighlight">\(q\)</span>. <span class="math notranslate nohighlight">\(\mu\)</span> is a translation and never enters the Jacobian. For any
+positive-definite <span class="math notranslate nohighlight">\(A\)</span> the map is a bijection with a tracked Jacobian, so the
+transformed density is exact however well <span class="math notranslate nohighlight">\(A\)</span> approximates the posterior
+precision; only the conditioning of the sampled space depends on it.</p>
+<section id="decenter-true">
+<h3><code class="docutils literal notranslate"><span class="pre">decenter=True</span></code><a class="headerlink" href="#decenter-true" title="Link to this heading">#</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">ds</span><span class="o">.</span><span class="n">config</span><span class="p">(</span><span class="n">kernels</span><span class="o">=</span><span class="s2">"metamath"</span><span class="p">)</span>
+
+<span class="n">al</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">ArrayLikelihood</span><span class="p">(</span>
+    <span class="n">psls</span><span class="p">,</span>
+    <span class="n">commongp</span><span class="o">=</span><span class="n">commongp</span><span class="p">,</span>
+    <span class="n">globalgp</span><span class="o">=</span><span class="n">globalgp</span><span class="p">,</span>      <span class="c1"># optional</span>
+    <span class="n">extsignals</span><span class="o">=</span><span class="n">extsignals</span><span class="p">,</span>  <span class="c1"># optional</span>
+    <span class="n">decenter</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>A <code class="docutils literal notranslate"><span class="pre">commongp</span></code> is required, and <code class="docutils literal notranslate"><span class="pre">decenter=True</span></code> cannot be combined with
+<code class="docutils literal notranslate"><span class="pre">transport=</span></code>; both raise <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> at construction.</p></li>
+<li><p>The transport has one block per <code class="docutils literal notranslate"><span class="pre">commongp</span></code> (exact diagonal prior precision),
+plus, when a <code class="docutils literal notranslate"><span class="pre">globalgp</span></code> is present, a block conditioned on the reciprocal of
+the diagonal of its <span class="math notranslate nohighlight">\(\Phi\)</span> (the uncorrelated, CURN part). The exact dense
+prior of the <code class="docutils literal notranslate"><span class="pre">globalgp</span></code> stays in the likelihood.</p></li>
+<li><p>Each pulsar’s own kernel <code class="docutils literal notranslate"><span class="pre">psl.N</span></code> is frozen as the reference noise, with no
+parameters supplied. If that kernel has free parameters (for example a free
+EFAC), building <code class="docutils literal notranslate"><span class="pre">clogL</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> naming them; build the
+transport explicitly instead (below).</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">extsignals=</span></code>, those signals are subtracted from the reference
+residual, so <span class="math notranslate nohighlight">\(\mu\)</span> is the conditional mode given the ExtSignal and follows
+its parameters. The Jacobian does not depend on them.</p></li>
+</ul>
+<p>The recipes <code class="docutils literal notranslate"><span class="pre">decenter_intrinsic_rn</span></code>, <code class="docutils literal notranslate"><span class="pre">decenter_intrinsic_rn_global_hd</span></code>,
+<code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw</span></code> and <code class="docutils literal notranslate"><span class="pre">decenter_extsignal_cw_global_hd</span></code> in
+<code class="docutils literal notranslate"><span class="pre">discovery.recipes</span></code> are built this way.</p>
+</section>
+<section id="explicit-transport">
+<h3>Explicit transport<a class="headerlink" href="#explicit-transport" title="Link to this heading">#</a></h3>
+<p>With free white noise in <code class="docutils literal notranslate"><span class="pre">psls</span></code>, use a parameter-free reference <span class="math notranslate nohighlight">\(N_0 = \mathrm{diag}(\sigma_{\rm TOA}^2)\)</span>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">discovery</span><span class="w"> </span><span class="kn">import</span> <span class="n">transport</span> <span class="k">as</span> <span class="n">tr</span>
+
+<span class="n">per_psr</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">psr</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">psrs</span><span class="p">):</span>
+    <span class="n">per_psr</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">tr</span><span class="o">.</span><span class="n">Transport</span><span class="p">(</span>
+        <span class="p">[</span><span class="n">tr</span><span class="o">.</span><span class="n">gp_block</span><span class="p">(</span><span class="n">commongp</span><span class="p">,</span> <span class="n">psr_slot</span><span class="o">=</span><span class="n">i</span><span class="p">)],</span>
+        <span class="n">reference_noise</span><span class="o">=</span><span class="n">tr</span><span class="o">.</span><span class="n">reference_noise</span><span class="p">(</span><span class="n">psr</span><span class="p">),</span>
+        <span class="n">reference_residual</span><span class="o">=</span><span class="n">psr</span><span class="o">.</span><span class="n">residuals</span><span class="p">,</span>
+    <span class="p">))</span>
+
+<span class="n">al</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">ArrayLikelihood</span><span class="p">(</span><span class="n">psls</span><span class="p">,</span> <span class="n">commongp</span><span class="o">=</span><span class="n">commongp</span><span class="p">,</span>
+                        <span class="n">transport</span><span class="o">=</span><span class="n">tr</span><span class="o">.</span><span class="n">ArrayTransport</span><span class="p">(</span><span class="n">per_psr</span><span class="p">))</span>
+</pre></div>
+</div>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>API</p></th>
+<th class="head"><p>Role</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tr.gp_block(gp,</span> <span class="pre">psr_slot=None)</span></code></p></td>
+<td><p>Block for a GP with a diagonal prior; conditioner precision is the exact <span class="math notranslate nohighlight">\(1/\Phi\)</span>. <code class="docutils literal notranslate"><span class="pre">psr_slot=i</span></code> selects one pulsar of a <code class="docutils literal notranslate"><span class="pre">commongp</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tr.globalgp_curn_block(globalgp,</span> <span class="pre">psr_slot,</span> <span class="pre">npsr)</span></code></p></td>
+<td><p>Per-pulsar block for a dense global GP, conditioned on the reciprocal of the diagonal of <span class="math notranslate nohighlight">\(\Phi\)</span>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tr.reference_noise(psr)</span></code></p></td>
+<td><p><span class="math notranslate nohighlight">\(N_0 = \mathrm{diag}(\mathtt{toaerrs}^2)\)</span>: EFAC 1, no EQUAD/ECORR, no parameters.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tr.reference_noise_frozen(kernel,</span> <span class="pre">params0,</span> <span class="pre">description=None)</span></code></p></td>
+<td><p>Freeze a metamath kernel’s solve at <code class="docutils literal notranslate"><span class="pre">params0</span></code> (e.g. a noisedict), which must pin every parameter of the kernel.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tr.Transport(blocks,</span> <span class="pre">*,</span> <span class="pre">reference_noise,</span> <span class="pre">reference_residual=None,</span> <span class="pre">origin=&quot;conditional_mode&quot;,</span> <span class="pre">origin_extsignals=None,</span> <span class="pre">psr_slot=None)</span></code></p></td>
+<td><p>One pulsar’s map. <code class="docutils literal notranslate"><span class="pre">apply(params,</span> <span class="pre">xi)</span></code> returns <code class="docutils literal notranslate"><span class="pre">(q,</span> <span class="pre">ldJ)</span></code>; also <code class="docutils literal notranslate"><span class="pre">params</span></code>, <code class="docutils literal notranslate"><span class="pre">index</span></code>, <code class="docutils literal notranslate"><span class="pre">dimension</span></code>, <code class="docutils literal notranslate"><span class="pre">split(q)</span></code>, <code class="docutils literal notranslate"><span class="pre">validate(params)</span></code>, <code class="docutils literal notranslate"><span class="pre">diagnostics(params=None,</span> <span class="pre">noise_solve=None)</span></code>, <code class="docutils literal notranslate"><span class="pre">as_reparam()</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tr.ArrayTransport(transports)</span></code></p></td>
+<td><p>The per-pulsar transports as one reparam on <code class="docutils literal notranslate"><span class="pre">(npsr,</span> <span class="pre">k)</span></code> coefficients. Requires equal dimension, a common <code class="docutils literal notranslate"><span class="pre">origin</span></code>, and either no ExtSignal origins or the same ones on every pulsar (each built with <code class="docutils literal notranslate"><span class="pre">psr_slot=i</span></code>).</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">origin=&quot;zero&quot;</span></code> whitens about zero (the prior mean) instead of the conditional
+mode: it needs no <code class="docutils literal notranslate"><span class="pre">reference_residual</span></code> and does not accept <code class="docutils literal notranslate"><span class="pre">origin_extsignals</span></code>.</p>
+<p>A caller-built transport is used as given. The likelihood’s <code class="docutils literal notranslate"><span class="pre">extsignals</span></code> are
+not added to its origin (pass <code class="docutils literal notranslate"><span class="pre">origin_extsignals=</span></code> yourself), and its baked
+reference residual does not follow a later change of the pulsars’ residuals:
+the density stays exact, but the transport remains centered on the old data
+until it is rebuilt. Its per-pulsar coefficient keys must match the
+likelihood’s, in order; a mismatch raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> when <code class="docutils literal notranslate"><span class="pre">clogL</span></code> is built.</p>
+<p>Failure semantics:</p>
+<ul class="simple">
+<li><p>Construction raises: outside the metamath path (<code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code> from
+<code class="docutils literal notranslate"><span class="pre">Transport</span></code>, <code class="docutils literal notranslate"><span class="pre">TypeError</span></code> from <code class="docutils literal notranslate"><span class="pre">reference_noise_frozen</span></code>), on inconsistent
+shapes or keys, on zero or non-finite basis columns, on a
+parameter-dependent basis, on a reference that leaves kernel parameters
+unpinned, and on a baked Gram matrix <span class="math notranslate nohighlight">\(G_0\)</span> that is materially indefinite.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">validate(params)</span></code> checks eagerly that every conditioner precision is finite
+and non-negative and that <span class="math notranslate nohighlight">\(A\)</span> is positive definite, and returns the
+diagnostics.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">apply</span></code> runs under JAX and propagates NaN. No floor or ridge is applied to a
+precision anywhere.</p></li>
+</ul>
+</section>
+<section id="baked-constants-are-float64">
+<h3>Baked constants are float64<a class="headerlink" href="#baked-constants-are-float64" title="Link to this heading">#</a></h3>
+<p><span class="math notranslate nohighlight">\(G_0\)</span>, <span class="math notranslate nohighlight">\(b_0\)</span>, the ExtSignal products <span class="math notranslate nohighlight">\(W^\top N_0^{-1} F_{\rm ext}\)</span> and the
+conditioner precisions are computed in <code class="docutils literal notranslate"><span class="pre">utils.bake_dtype()</span></code>: float64 whenever
+x64 is enabled, independent of <code class="docutils literal notranslate"><span class="pre">utils.config(working=float32)</span></code>. A float32
+solve through a pulsar’s kernel can leave <span class="math notranslate nohighlight">\(G_0\)</span> indefinite, after which
+<span class="math notranslate nohighlight">\(G_0 + \mathrm{diag}\,p\)</span> fails to factorize for legal hyperparameters.
+Boundary code can request the same for any graph with
+<code class="docutils literal notranslate"><span class="pre">metamatrix.func(graph,</span> <span class="pre">working=jnp.float64)</span></code>.</p>
+</section>
+<section id="transport-internals">
+<h3>Transport internals<a class="headerlink" href="#transport-internals" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">transport.py</span></code> is a boundary module like <code class="docutils literal notranslate"><span class="pre">likelihood_metamath.py</span></code>: it may call
+<code class="docutils literal notranslate"><span class="pre">metamatrix.func</span></code> at construction to bake constants, and it enters the <code class="docutils literal notranslate"><span class="pre">clogL</span></code>
+graph only through the reparam contract <code class="docutils literal notranslate"><span class="pre">rp(params,</span> <span class="pre">c)</span> <span class="pre">-&gt;</span> <span class="pre">(c_out,</span> <span class="pre">ldJ)</span></code> with
+<code class="docutils literal notranslate"><span class="pre">rp.params</span></code> (<code class="docutils literal notranslate"><span class="pre">as_reparam()</span></code>). Kernel methods in <code class="docutils literal notranslate"><span class="pre">metamath.py</span></code> stay graph-pure.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">ArrayLikelihood.clogL</span></code> puts the transport first in the reparam list, ahead
+of <code class="docutils literal notranslate"><span class="pre">transform=</span></code>; Jacobians compose.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ArrayTransport</span></code> evaluates a GP prior once for all pulsars when a block
+position reads rows <code class="docutils literal notranslate"><span class="pre">0..npsr-1</span></code> of the same prior; otherwise it stacks the
+per-pulsar precisions.</p></li>
+<li><p>The factorization of <span class="math notranslate nohighlight">\(A\)</span> calls <code class="docutils literal notranslate"><span class="pre">cho_factor</span></code> directly rather than the
+<code class="docutils literal notranslate"><span class="pre">utils.config(factor=...)</span></code> alias, so that setting cannot change the map.</p></li>
+<li><p>Tests: <code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport.py</span></code> (parity with the former decentering
+closure, Jacobian, error paths, float64 bake) and
+<code class="docutils literal notranslate"><span class="pre">tests/metamatrix/test_transport_structure.py</span></code>.</p></li>
 </ul>
 </section>
 </section>
@@ -1014,6 +1179,13 @@ exercised on real analyses (this review is part of that).</p></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#functionality-changed-and-added">Functionality: changed and added</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-has-been-checked">What has been checked</a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#not-yet-cross-checked">Not yet cross-checked</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#decentering-and-transport">Decentering and transport</a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#decenter-true"><code class="docutils literal notranslate"><span class="pre">decenter=True</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#explicit-transport">Explicit transport</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#baked-constants-are-float64">Baked constants are float64</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#transport-internals">Transport internals</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#single-precision-float32-on-gpu">Single precision (float32) on GPU</a></li>
