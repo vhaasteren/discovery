@@ -877,6 +877,33 @@ matrix or metamath objects depending on <code class="docutils literal notranslat
 <li><p><a class="reference internal" href="guide/model_summary.html"><span class="doc std std-doc">Model summary guide</span></a></p></li>
 <li><p><a class="reference internal" href="api/index.html"><span class="doc std std-doc">API reference</span></a></p></li>
 </ul>
+<section id="the-residual-window-on-fourier-priors">
+<h3>The residual window on Fourier priors<a class="headerlink" href="#the-residual-window-on-fourier-priors" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">makegp_fourier</span></code>, <code class="docutils literal notranslate"><span class="pre">makecommongp_fourier</span></code> and <code class="docutils literal notranslate"><span class="pre">makeglobalgp_fourier</span></code> clip a
+diagonal prior so that no mode contributes less than a nanosecond or more than
+a millisecond (a millisecond pulsar’s period) to the residuals:</p>
+<div class="math notranslate nohighlight">
+\[10^{-18}\,\mathrm{s}^2 \;\le\; \phi_i \,\max_t F_{ti}^2 \;\le\; 10^{-6}\,\mathrm{s}^2 .\]</div>
+<p>The window is on the residuals, so it follows the units of the basis: for a
+DM, chromatic or solar-wind basis it becomes a window in that basis’s own
+coefficient units. The floor also keeps <span class="math notranslate nohighlight">\(1/\phi^2\)</span> inside float32, which the
+single-precision mode needs for finite gradients. Inside the window the prior
+is exactly the PSD function; outside it the prior, and its gradient, are flat.
+The corners of the standard prior ranges fall outside.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">clip=(low,</span> <span class="pre">high)</span></code> sets the window as <code class="docutils literal notranslate"><span class="pre">log10</span></code> of s²; <code class="docutils literal notranslate"><span class="pre">clip=None</span></code> turns it
+off. The default is <code class="docutils literal notranslate"><span class="pre">signals.FOURIER_CLIP</span></code>.</p></li>
+<li><p>The PSD functions themselves (<code class="docutils literal notranslate"><span class="pre">ds.powerlaw</span></code>, …) are not clipped; their
+<code class="docutils literal notranslate"><span class="pre">low_clip</span></code> / <code class="docutils literal notranslate"><span class="pre">high_clip</span></code> arguments remain as an explicit opt-in.</p></li>
+<li><p>Not clipped: a dense prior (<code class="docutils literal notranslate"><span class="pre">makegp_fftcov</span></code> and friends, where <code class="docutils literal notranslate"><span class="pre">psd2cov</span></code>
+clips the PSD itself) and a basis that depends on parameters, which has no
+fixed scale.</p></li>
+<li><p>A global GP shares one spectrum among all pulsars, so its bounds use the
+largest basis scale among them.</p></li>
+<li><p>In float32, a basis whose scale is far from one can still put <span class="math notranslate nohighlight">\(\phi\)</span>
+outside the float32 range; rescale the basis or pass explicit bounds.</p></li>
+</ul>
+</section>
 </section>
 <section id="likelihood-frontends">
 <h2>Likelihood frontends<a class="headerlink" href="#likelihood-frontends" title="Link to this heading">#</a></h2>
@@ -1421,7 +1448,10 @@ continue with the <a class="reference internal" href="metamatrix_dev.html"><span
     <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-metamatrix-is">What metamatrix is</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#defaults-and-the-kernel-switch">Defaults and the kernel switch</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#building-models-unchanged-surface">Building models (unchanged surface)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#building-models-unchanged-surface">Building models (unchanged surface)</a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-residual-window-on-fourier-priors">The residual window on Fourier priors</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#likelihood-frontends">Likelihood frontends</a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#marginal-likelihood-logl">Marginal likelihood: <code class="docutils literal notranslate"><span class="pre">logL</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#coefficient-likelihood-clogl">Coefficient likelihood: <code class="docutils literal notranslate"><span class="pre">clogL</span></code></a><ul class="nav section-nav flex-column">
